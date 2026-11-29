@@ -1,5 +1,5 @@
 --// ═══════════════════════════════════════════════════
---//   Undead TP Kill v2.2 (Fixed dead target + Crawler support)
+--//   Undead TP Kill v2.3 (Strong dead detection)
 --// ═══════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
@@ -11,15 +11,19 @@ local cfg = {
     Enabled = false,
     BehindDistance = 3.0,
     NormalHeight = 0.5,
-    CrawlerHeight = -1.2,       -- Lower for crawling zombies
+    CrawlerHeight = -1.3,
     AttackSpeed = 0.09,
     MaxDistance = 600,
+    MaxTimeOnTarget = 4, -- seconds before forcing next target
 }
 
 local TargetNames = {
     "UndeadGuest", "UndeadNoob", "UndeadNinja",
     "UndeadPirate", "Zombie", "Irradiator"
 }
+
+-- Blacklist of recently killed zombies
+local blacklist = {}
 
 --================ HELPERS ================
 local function isTarget(name)
@@ -35,13 +39,8 @@ end
 
 local function isCrawler(model)
     if not model then return false end
-    -- Detect crawling zombies by height or name
     local hrp = model:FindFirstChild("HumanoidRootPart")
-    if hrp and hrp.Position.Y < 5 then
-        return true
-    end
-    local name = string.lower(model.Name)
-    if name:find("crawl") or name:find("crawler") then
+    if hrp and hrp.Position.Y < 4.5 then
         return true
     end
     return false
@@ -49,10 +48,18 @@ end
 
 local function isAlive(target)
     if not target then return false end
-    if not target.model or not target.model.Parent then return false end
-    if not target.hrp or not target.hrp.Parent then return false end
-    if not target.hum or not target.hum.Parent then return false end
-    if target.hum.Health <= 0 then return false end
+    if not target.model then return false end
+    if not target.model.Parent then return false end
+    if blacklist[target.model] then return false end
+
+    local hrp = target.model:FindFirstChild("HumanoidRootPart")
+    local hum = target.model:FindFirstChildOfClass("Humanoid")
+
+    if not hrp or not hrp.Parent then return false end
+    if not hum or not hum.Parent then return false end
+    if hum.Health <= 0 then return false end
+    if hum:GetState() == Enum.HumanoidStateType.Dead then return false end
+
     return true
 end
 
@@ -66,20 +73,23 @@ local function getClosestTarget()
     local shortest = cfg.MaxDistance
 
     for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") and isTarget(obj.Name) then
+        if obj:IsA("Model") and isTarget(obj.Name) and not blacklist[obj] then
             local hrp = obj:FindFirstChild("HumanoidRootPart")
             local hum = obj:FindFirstChildOfClass("Humanoid")
 
             if hrp and hum and hum.Health > 0 and obj.Parent then
-                local dist = (myHRP.Position - hrp.Position).Magnitude
-                if dist < shortest then
-                    shortest = dist
-                    closest = {
-                        model = obj,
-                        hrp = hrp,
-                        hum = hum,
-                        crawler = isCrawler(obj)
-                    }
+                if hum:GetState() ~= Enum.HumanoidStateType.Dead then
+                    local dist = (myHRP.Position - hrp.Position).Magnitude
+                    if dist < shortest then
+                        shortest = dist
+                        closest = {
+                            model = obj,
+                            hrp = hrp,
+                            hum = hum,
+                            crawler = isCrawler(obj),
+                            startTime = tick()
+                        }
+                    end
                 end
             end
         end
@@ -119,9 +129,21 @@ local statusText = "Idle"
 task.spawn(function()
     while true do
         if cfg.Enabled then
-            -- Clear target if dead
-            if not isAlive(currentTarget) then
-                currentTarget = nil
+            -- Force clear if dead or timed out
+            if currentTarget then
+                local timedOut = currentTarget.startTime and (tick() - currentTarget.startTime > cfg.MaxTimeOnTarget)
+                if not isAlive(currentTarget) or timedOut then
+                    if currentTarget.model then
+                        blacklist[currentTarget.model] = true
+                        -- Remove from blacklist after 8 seconds
+                        task.delay(8, function()
+                            if currentTarget and currentTarget.model then
+                                blacklist[currentTarget.model] = nil
+                            end
+                        end)
+                    end
+                    currentTarget = nil
+                end
             end
 
             -- Get new target
@@ -132,30 +154,35 @@ task.spawn(function()
             if currentTarget and isAlive(currentTarget) then
                 statusText = "Killing: " .. currentTarget.model.Name
 
-                -- Stay locked until dead
                 while cfg.Enabled and isAlive(currentTarget) do
+                    -- Timeout check
+                    if currentTarget.startTime and (tick() - currentTarget.startTime > cfg.MaxTimeOnTarget) then
+                        break
+                    end
+
                     tpBehind(currentTarget)
                     attack()
                     task.wait(cfg.AttackSpeed)
-
-                    -- Double check if it died
-                    if not isAlive(currentTarget) then
-                        break
-                    end
                 end
 
-                -- Force clear after death
+                -- Blacklist the dead one
+                if currentTarget and currentTarget.model then
+                    blacklist[currentTarget.model] = true
+                    task.delay(8, function()
+                        blacklist[currentTarget.model] = nil
+                    end)
+                end
                 currentTarget = nil
-                statusText = "Target dead, next..."
-                task.wait(0.08)
+                statusText = "Next target..."
+                task.wait(0.05)
             else
                 statusText = "Looking for targets..."
-                task.wait(0.15)
+                task.wait(0.12)
             end
         else
             currentTarget = nil
             statusText = "Idle"
-            task.wait(0.25)
+            task.wait(0.2)
         end
     end
 end)
@@ -180,7 +207,6 @@ frame.BorderSizePixel = 0
 frame.Active = true
 frame.Draggable = true
 frame.Parent = gui
-
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
 
 local title = Instance.new("TextLabel")
@@ -225,6 +251,7 @@ toggleBtn.MouseButton1Click:Connect(function()
     else
         toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
         toggleBtn.Text = "TP Kill  [OFF]"
+        currentTarget = nil
     end
 end)
 
@@ -319,8 +346,8 @@ task.spawn(function()
         else
             statusLabel.TextColor3 = Color3.fromRGB(160, 160, 175)
         end
-        task.wait(0.2)
+        task.wait(0.15)
     end
 end)
 
-print("[Undead TP Kill v2.2] Loaded | RightShift = Menu")
+print("[Undead TP Kill v2.3] Loaded | RightShift = Menu")
