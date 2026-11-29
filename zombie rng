@@ -1,20 +1,26 @@
 --// ═══════════════════════════════════════════════════
---//   Undead TP Kill v2.3 (Strong dead detection)
+--//   Undead Platform + Aimbot + Noclip
 --// ═══════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
+local Camera = workspace.CurrentCamera
+local Mouse = LP:GetMouse()
 
 --================ SETTINGS ================
 local cfg = {
-    Enabled = false,
-    BehindDistance = 3.0,
-    NormalHeight = 0.5,
-    CrawlerHeight = -1.3,
-    AttackSpeed = 0.09,
-    MaxDistance = 600,
-    MaxTimeOnTarget = 4, -- seconds before forcing next target
+    PlatformEnabled = true,
+    PlatformHeight = 40,              -- How high the platform is
+    PlatformSize = Vector3.new(12, 1, 12),
+
+    AimbotEnabled = true,
+    AimbotKey = Enum.KeyCode.E,       -- Hold this key to aim
+    AimPart = "Head",                 -- "Head" or "HumanoidRootPart"
+    Smoothness = 0.35,                -- Lower = stronger lock
+
+    NoclipEnabled = false,
 }
 
 local TargetNames = {
@@ -22,74 +28,67 @@ local TargetNames = {
     "UndeadPirate", "Zombie", "Irradiator"
 }
 
--- Blacklist of recently killed zombies
-local blacklist = {}
+--================ PLATFORM ================
+local platform = nil
 
---================ HELPERS ================
+local function createPlatform()
+    if platform then platform:Destroy() end
+
+    local char = LP.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    platform = Instance.new("Part")
+    platform.Name = "NexusPlatform"
+    platform.Size = cfg.PlatformSize
+    platform.Anchored = true
+    platform.CanCollide = true
+    platform.Material = Enum.Material.ForceField
+    platform.Color = Color3.fromRGB(80, 120, 255)
+    platform.Transparency = 0.4
+    platform.Position = hrp.Position + Vector3.new(0, cfg.PlatformHeight, 0)
+    platform.Parent = workspace
+
+    -- TP player onto it
+    hrp.CFrame = platform.CFrame + Vector3.new(0, 3, 0)
+end
+
+local function removePlatform()
+    if platform then
+        platform:Destroy()
+        platform = nil
+    end
+end
+
+--================ AIMBOT ================
 local function isTarget(name)
     if not name then return false end
-    name = tostring(name)
     for _, n in ipairs(TargetNames) do
-        if name == n or string.find(name, n) then
-            return true
-        end
+        if name == n or name:find(n) then return true end
     end
     return false
 end
 
-local function isCrawler(model)
-    if not model then return false end
-    local hrp = model:FindFirstChild("HumanoidRootPart")
-    if hrp and hrp.Position.Y < 4.5 then
-        return true
-    end
-    return false
-end
-
-local function isAlive(target)
-    if not target then return false end
-    if not target.model then return false end
-    if not target.model.Parent then return false end
-    if blacklist[target.model] then return false end
-
-    local hrp = target.model:FindFirstChild("HumanoidRootPart")
-    local hum = target.model:FindFirstChildOfClass("Humanoid")
-
-    if not hrp or not hrp.Parent then return false end
-    if not hum or not hum.Parent then return false end
-    if hum.Health <= 0 then return false end
-    if hum:GetState() == Enum.HumanoidStateType.Dead then return false end
-
-    return true
-end
-
-local function getClosestTarget()
+local function getClosestZombie()
     local myChar = LP.Character
-    if not myChar then return nil end
-    local myHRP = myChar:FindFirstChild("HumanoidRootPart")
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
     if not myHRP then return nil end
 
     local closest = nil
-    local shortest = cfg.MaxDistance
+    local shortest = 9999
 
     for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") and isTarget(obj.Name) and not blacklist[obj] then
-            local hrp = obj:FindFirstChild("HumanoidRootPart")
+        if obj:IsA("Model") and isTarget(obj.Name) then
             local hum = obj:FindFirstChildOfClass("Humanoid")
+            local part = obj:FindFirstChild(cfg.AimPart) or obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Head")
 
-            if hrp and hum and hum.Health > 0 and obj.Parent then
-                if hum:GetState() ~= Enum.HumanoidStateType.Dead then
-                    local dist = (myHRP.Position - hrp.Position).Magnitude
-                    if dist < shortest then
-                        shortest = dist
-                        closest = {
-                            model = obj,
-                            hrp = hrp,
-                            hum = hum,
-                            crawler = isCrawler(obj),
-                            startTime = tick()
-                        }
-                    end
+            if hum and hum.Health > 0 and part then
+                local dist = (myHRP.Position - part.Position).Magnitude
+                local screenPos, onScreen = Camera:WorldToViewportPoint(part.Position)
+
+                if onScreen and dist < shortest then
+                    shortest = dist
+                    closest = part
                 end
             end
         end
@@ -98,110 +97,67 @@ local function getClosestTarget()
     return closest
 end
 
-local function tpBehind(target)
-    local myChar = LP.Character
-    if not myChar then return end
-    local myHRP = myChar:FindFirstChild("HumanoidRootPart")
-    if not myHRP or not target or not target.hrp then return end
+--================ NOCLIP ================
+local noclipConn
+local function setNoclip(state)
+    if noclipConn then
+        noclipConn:Disconnect()
+        noclipConn = nil
+    end
 
-    pcall(function()
-        local height = target.crawler and cfg.CrawlerHeight or cfg.NormalHeight
-        local behind = target.hrp.CFrame * CFrame.new(0, height, cfg.BehindDistance)
-        myHRP.CFrame = behind
+    if not state then return end
+
+    noclipConn = RunService.Stepped:Connect(function()
+        local char = LP.Character
+        if char then
+            for _, part in ipairs(char:GetDescendants()) do
+                if part:IsA("BasePart") then
+                    part.CanCollide = false
+                end
+            end
+        end
     end)
 end
 
-local function attack()
-    local char = LP.Character
-    if not char then return end
-    local tool = char:FindFirstChildOfClass("Tool")
-    if tool then
-        pcall(function()
-            tool:Activate()
-        end)
+--================ MAIN ================
+local aiming = false
+
+UIS.InputBegan:Connect(function(input, gp)
+    if gp then return end
+    if input.KeyCode == cfg.AimbotKey then
+        aiming = true
     end
-end
+end)
 
---================ MAIN LOOP ================
-local currentTarget = nil
-local statusText = "Idle"
+UIS.InputEnded:Connect(function(input)
+    if input.KeyCode == cfg.AimbotKey then
+        aiming = false
+    end
+end)
 
-task.spawn(function()
-    while true do
-        if cfg.Enabled then
-            -- Force clear if dead or timed out
-            if currentTarget then
-                local timedOut = currentTarget.startTime and (tick() - currentTarget.startTime > cfg.MaxTimeOnTarget)
-                if not isAlive(currentTarget) or timedOut then
-                    if currentTarget.model then
-                        blacklist[currentTarget.model] = true
-                        -- Remove from blacklist after 8 seconds
-                        task.delay(8, function()
-                            if currentTarget and currentTarget.model then
-                                blacklist[currentTarget.model] = nil
-                            end
-                        end)
-                    end
-                    currentTarget = nil
-                end
-            end
-
-            -- Get new target
-            if not currentTarget then
-                currentTarget = getClosestTarget()
-            end
-
-            if currentTarget and isAlive(currentTarget) then
-                statusText = "Killing: " .. currentTarget.model.Name
-
-                while cfg.Enabled and isAlive(currentTarget) do
-                    -- Timeout check
-                    if currentTarget.startTime and (tick() - currentTarget.startTime > cfg.MaxTimeOnTarget) then
-                        break
-                    end
-
-                    tpBehind(currentTarget)
-                    attack()
-                    task.wait(cfg.AttackSpeed)
-                end
-
-                -- Blacklist the dead one
-                if currentTarget and currentTarget.model then
-                    blacklist[currentTarget.model] = true
-                    task.delay(8, function()
-                        blacklist[currentTarget.model] = nil
-                    end)
-                end
-                currentTarget = nil
-                statusText = "Next target..."
-                task.wait(0.05)
-            else
-                statusText = "Looking for targets..."
-                task.wait(0.12)
-            end
-        else
-            currentTarget = nil
-            statusText = "Idle"
-            task.wait(0.2)
+RunService.RenderStepped:Connect(function()
+    -- Aimbot
+    if cfg.AimbotEnabled and aiming then
+        local target = getClosestZombie()
+        if target then
+            local camCF = Camera.CFrame
+            local goal = CFrame.new(camCF.Position, target.Position)
+            Camera.CFrame = camCF:Lerp(goal, cfg.Smoothness)
         end
     end
 end)
 
 --================ GUI ================
 local gui = Instance.new("ScreenGui")
-gui.Name = "UndeadTPKill"
+gui.Name = "UndeadPlatform"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-pcall(function()
-    gui.Parent = game:GetService("CoreGui")
-end)
-if not gui.Parent then
-    gui.Parent = LP:WaitForChild("PlayerGui")
-end
+pcall(function() gui.Parent = game:GetService("CoreGui") end)
+if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 260, 0, 300)
-frame.Position = UDim2.new(0.5, -130, 0.5, -150)
+frame.Size = UDim2.new(0, 250, 0, 260)
+frame.Position = UDim2.new(0.5, -125, 0.5, -130)
 frame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
 frame.BorderSizePixel = 0
 frame.Active = true
@@ -213,113 +169,70 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0, 34)
 title.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
 title.BorderSizePixel = 0
-title.Text = "  Undead TP Kill"
-title.TextColor3 = Color3.new(1, 1, 1)
+title.Text = "  Platform + Aimbot"
+title.TextColor3 = Color3.new(1,1,1)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 14
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = frame
 Instance.new("UICorner", title).CornerRadius = UDim.new(0, 10)
 
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.new(1, -20, 0, 22)
-statusLabel.Position = UDim2.new(0, 10, 0, 42)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Status: Idle"
-statusLabel.TextColor3 = Color3.fromRGB(160, 160, 175)
-statusLabel.Font = Enum.Font.Gotham
-statusLabel.TextSize = 12
-statusLabel.TextXAlignment = Enum.TextXAlignment.Left
-statusLabel.Parent = frame
+local function addToggle(text, y, default, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -20, 0, 32)
+    btn.Position = UDim2.new(0, 10, 0, y)
+    btn.BackgroundColor3 = default and Color3.fromRGB(40, 130, 70) or Color3.fromRGB(50, 50, 60)
+    btn.Text = text .. (default and "  [ON]" or "  [OFF]")
+    btn.TextColor3 = Color3.new(1,1,1)
+    btn.Font = Enum.Font.Gotham
+    btn.TextSize = 13
+    btn.Parent = frame
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
 
-local toggleBtn = Instance.new("TextButton")
-toggleBtn.Size = UDim2.new(1, -20, 0, 34)
-toggleBtn.Position = UDim2.new(0, 10, 0, 75)
-toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
-toggleBtn.Text = "TP Kill  [OFF]"
-toggleBtn.TextColor3 = Color3.new(1, 1, 1)
-toggleBtn.Font = Enum.Font.GothamBold
-toggleBtn.TextSize = 14
-toggleBtn.Parent = frame
-Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 6)
-
-toggleBtn.MouseButton1Click:Connect(function()
-    cfg.Enabled = not cfg.Enabled
-    if cfg.Enabled then
-        toggleBtn.BackgroundColor3 = Color3.fromRGB(40, 130, 70)
-        toggleBtn.Text = "TP Kill  [ON]"
-    else
-        toggleBtn.BackgroundColor3 = Color3.fromRGB(50, 50, 60)
-        toggleBtn.Text = "TP Kill  [OFF]"
-        currentTarget = nil
-    end
-end)
-
-local function createSlider(name, y, min, max, default, callback)
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -20, 0, 18)
-    label.Position = UDim2.new(0, 10, 0, y)
-    label.BackgroundTransparency = 1
-    label.Text = name .. ": " .. default
-    label.TextColor3 = Color3.fromRGB(200, 200, 210)
-    label.Font = Enum.Font.Gotham
-    label.TextSize = 12
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Parent = frame
-
-    local bar = Instance.new("Frame")
-    bar.Size = UDim2.new(1, -20, 0, 8)
-    bar.Position = UDim2.new(0, 10, 0, y + 20)
-    bar.BackgroundColor3 = Color3.fromRGB(40, 40, 52)
-    bar.BorderSizePixel = 0
-    bar.Parent = frame
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((default - min) / (max - min), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(100, 80, 255)
-    fill.BorderSizePixel = 0
-    fill.Parent = bar
-
-    local dragging = false
-    bar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = true
-        end
-    end)
-    UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = false
-        end
-    end)
-    UIS.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            local rel = math.clamp((input.Position.X - bar.AbsolutePosition.X) / bar.AbsoluteSize.X, 0, 1)
-            local val = math.floor(min + (max - min) * rel + 0.5)
-            fill.Size = UDim2.new(rel, 0, 1, 0)
-            label.Text = name .. ": " .. val
-            callback(val)
-        end
+    local state = default
+    btn.MouseButton1Click:Connect(function()
+        state = not state
+        btn.BackgroundColor3 = state and Color3.fromRGB(40, 130, 70) or Color3.fromRGB(50, 50, 60)
+        btn.Text = text .. (state and "  [ON]" or "  [OFF]")
+        callback(state)
     end)
 end
 
-createSlider("Behind Distance", 120, 1, 8, cfg.BehindDistance, function(v)
-    cfg.BehindDistance = v
+addToggle("Create Platform", 50, false, function(v)
+    if v then
+        createPlatform()
+    else
+        removePlatform()
+    end
 end)
 
-createSlider("Attack Speed (ms)", 170, 5, 20, math.floor(cfg.AttackSpeed * 100), function(v)
-    cfg.AttackSpeed = v / 100
+addToggle("Aimbot (Hold E)", 95, cfg.AimbotEnabled, function(v)
+    cfg.AimbotEnabled = v
 end)
 
-createSlider("Max Distance", 220, 100, 1000, cfg.MaxDistance, function(v)
-    cfg.MaxDistance = v
+addToggle("Noclip", 140, cfg.NoclipEnabled, function(v)
+    cfg.NoclipEnabled = v
+    setNoclip(v)
 end)
+
+local info = Instance.new("TextLabel")
+info.Size = UDim2.new(1, -20, 0, 40)
+info.Position = UDim2.new(0, 10, 0, 190)
+info.BackgroundTransparency = 1
+info.Text = "Hold E to lock aim on zombies\nPlatform appears above you"
+info.TextColor3 = Color3.fromRGB(160, 160, 175)
+info.Font = Enum.Font.Gotham
+info.TextSize = 12
+info.TextXAlignment = Enum.TextXAlignment.Left
+info.TextYAlignment = Enum.TextYAlignment.Top
+info.Parent = frame
 
 local closeBtn = Instance.new("TextButton")
 closeBtn.Size = UDim2.new(0, 28, 0, 28)
 closeBtn.Position = UDim2.new(1, -32, 0, 3)
 closeBtn.BackgroundTransparency = 1
 closeBtn.Text = "×"
-closeBtn.TextColor3 = Color3.new(1, 1, 1)
+closeBtn.TextColor3 = Color3.new(1,1,1)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.TextSize = 18
 closeBtn.Parent = frame
@@ -334,20 +247,4 @@ UIS.InputBegan:Connect(function(input, gp)
     end
 end)
 
-task.spawn(function()
-    while true do
-        statusLabel.Text = "Status: " .. statusText
-        if cfg.Enabled then
-            if currentTarget and isAlive(currentTarget) then
-                statusLabel.TextColor3 = Color3.fromRGB(255, 90, 90)
-            else
-                statusLabel.TextColor3 = Color3.fromRGB(220, 200, 80)
-            end
-        else
-            statusLabel.TextColor3 = Color3.fromRGB(160, 160, 175)
-        end
-        task.wait(0.15)
-    end
-end)
-
-print("[Undead TP Kill v2.3] Loaded | RightShift = Menu")
+print("[Platform + Aimbot] Loaded | RightShift = Menu | Hold E = Aim")
