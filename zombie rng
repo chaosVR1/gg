@@ -1,21 +1,20 @@
 --// ═══════════════════════════════════════════════════
---//   Undead TP Kill + GUI
+--//   Undead TP Kill  v2  (One target until dead)
 --// ═══════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
-local Camera = workspace.CurrentCamera
 
 --================ SETTINGS ================
 local cfg = {
     Enabled = false,
-    TPDelay = 0.03,
-    BehindDistance = 3.5,
-    HeightOffset = 0,
-    AttackAfterTP = true,
-    MaxDistance = 500,          -- Only TP to zombies within this range
+    BehindDistance = 3.2,
+    HeightOffset = 0.5,
+    AttackSpeed = 0.08,          -- How fast it swings while on a target
+    MaxDistance = 600,
+    TPHoldTime = 0.03,           -- Small delay after TP before attacking
 }
 
 local TargetNames = {
@@ -23,42 +22,57 @@ local TargetNames = {
     "UndeadPirate", "Zombie", "Irradiator"
 }
 
---================ TARGETS ================
+--================ HELPERS ================
 local function isTarget(name)
+    if not name then return false end
     for _, n in ipairs(TargetNames) do
-        if name == n or name:find(n) then return true end
+        if name == n or name:find(n) then
+            return true
+        end
     end
     return false
 end
 
-local function getTargets()
+local function getAliveTargets()
     local list = {}
-    local myHRP = LP.Character and LP.Character:FindFirstChild("HumanoidRootPart")
+    local myChar = LP.Character
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
     if not myHRP then return list end
 
     for _, obj in ipairs(workspace:GetDescendants()) do
         if obj:IsA("Model") and isTarget(obj.Name) then
             local hrp = obj:FindFirstChild("HumanoidRootPart")
             local hum = obj:FindFirstChildOfClass("Humanoid")
-            if hrp and hum and hum.Health > 0 then
+            if hrp and hum and hum.Health > 0 and obj.Parent then
                 local dist = (myHRP.Position - hrp.Position).Magnitude
                 if dist <= cfg.MaxDistance then
-                    table.insert(list, obj)
+                    table.insert(list, {
+                        model = obj,
+                        hrp = hrp,
+                        hum = hum,
+                        dist = dist
+                    })
                 end
             end
         end
     end
+
+    -- Sort by distance (closest first)
+    table.sort(list, function(a, b)
+        return a.dist < b.dist
+    end)
+
     return list
 end
 
 local function tpBehind(target)
-    local char = LP.Character
-    local myHRP = char and char:FindFirstChild("HumanoidRootPart")
-    local targetHRP = target and target:FindFirstChild("HumanoidRootPart")
-    if not myHRP or not targetHRP then return end
+    local myChar = LP.Character
+    local myHRP = myChar and myChar:FindFirstChild("HumanoidRootPart")
+    if not myHRP or not target or not target.hrp then return false end
 
-    local behindCF = targetHRP.CFrame * CFrame.new(0, cfg.HeightOffset, cfg.BehindDistance)
+    local behindCF = target.hrp.CFrame * CFrame.new(0, cfg.HeightOffset, cfg.BehindDistance)
     myHRP.CFrame = behindCF
+    return true
 end
 
 local function attack()
@@ -66,61 +80,106 @@ local function attack()
     if not char then return end
     local tool = char:FindFirstChildOfClass("Tool")
     if tool then
-        pcall(function() tool:Activate() end)
+        pcall(function()
+            tool:Activate()
+        end)
     end
 end
 
---================ MAIN LOOP ================
+local function isStillAlive(target)
+    if not target or not target.model or not target.model.Parent then
+        return false
+    end
+    if not target.hum or target.hum.Health <= 0 then
+        return false
+    end
+    if not target.hrp or not target.hrp.Parent then
+        return false
+    end
+    return true
+end
+
+--================ MAIN LOGIC ================
+local currentTarget = nil
+
 task.spawn(function()
     while true do
         if cfg.Enabled then
-            local targets = getTargets()
-            for _, target in ipairs(targets) do
-                if not cfg.Enabled then break end
-                if target and target.Parent then
-                    tpBehind(target)
-                    if cfg.AttackAfterTP then
-                        task.wait(0.015)
-                        attack()
-                    end
-                    task.wait(cfg.TPDelay)
+            -- Get a new target if we don't have one
+            if not isStillAlive(currentTarget) then
+                currentTarget = nil
+                local targets = getAliveTargets()
+                if #targets > 0 then
+                    currentTarget = targets[1] -- closest one
                 end
             end
+
+            -- Work on current target
+            if currentTarget and isStillAlive(currentTarget) then
+                -- Keep teleporting behind it
+                tpBehind(currentTarget)
+                task.wait(cfg.TPHoldTime)
+
+                -- Keep attacking until it dies
+                while cfg.Enabled and isStillAlive(currentTarget) do
+                    tpBehind(currentTarget) -- stay behind it
+                    attack()
+                    task.wait(cfg.AttackSpeed)
+                end
+
+                -- Target is dead, clear it
+                currentTarget = nil
+            else
+                currentTarget = nil
+                task.wait(0.15)
+            end
+        else
+            currentTarget = nil
+            task.wait(0.2)
         end
-        task.wait(0.05)
     end
 end)
 
 --================ GUI ================
 local gui = Instance.new("ScreenGui")
-gui.Name = "UndeadTPKill"
+gui.Name = "UndeadTPKillV2"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 pcall(function() gui.Parent = game:GetService("CoreGui") end)
 if not gui.Parent then gui.Parent = LP:WaitForChild("PlayerGui") end
 
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0, 260, 0, 280)
-frame.Position = UDim2.new(0.5, -130, 0.5, -140)
-frame.BackgroundColor3 = Color3.fromRGB(18, 18, 24)
+frame.Size = UDim2.new(0, 270, 0, 300)
+frame.Position = UDim2.new(0.5, -135, 0.5, -150)
+frame.BackgroundColor3 = Color3.fromRGB(16, 16, 22)
 frame.BorderSizePixel = 0
 frame.Active = true
 frame.Draggable = true
 frame.Parent = gui
-
 Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
 
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, 0, 0, 34)
-title.BackgroundColor3 = Color3.fromRGB(28, 28, 38)
+title.BackgroundColor3 = Color3.fromRGB(26, 26, 36)
 title.BorderSizePixel = 0
-title.Text = "  Undead TP Kill"
-title.TextColor3 = Color3.new(1,1,1)
+title.Text = "  Undead TP Kill v2"
+title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 14
 title.TextXAlignment = Enum.TextXAlignment.Left
 title.Parent = frame
 Instance.new("UICorner", title).CornerRadius = UDim.new(0, 10)
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.new(1, -20, 0, 20)
+statusLabel.Position = UDim2.new(0, 10, 0, 40)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Status: Idle"
+statusLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = 12
+statusLabel.TextXAlignment = Enum.TextXAlignment.Left
+statusLabel.Parent = frame
 
 local function addToggle(text, y, default, callback)
     local btn = Instance.new("TextButton")
@@ -128,7 +187,7 @@ local function addToggle(text, y, default, callback)
     btn.Position = UDim2.new(0, 10, 0, y)
     btn.BackgroundColor3 = default and Color3.fromRGB(40, 130, 70) or Color3.fromRGB(50, 50, 60)
     btn.Text = text .. (default and "  [ON]" or "  [OFF]")
-    btn.TextColor3 = Color3.new(1,1,1)
+    btn.TextColor3 = Color3.new(1, 1, 1)
     btn.Font = Enum.Font.Gotham
     btn.TextSize = 13
     btn.Parent = frame
@@ -190,24 +249,21 @@ local function addSlider(text, y, min, max, default, callback)
     end)
 end
 
--- UI Elements
-addToggle("TP Kill Enabled", 45, cfg.Enabled, function(v)
+-- Build UI
+addToggle("TP Kill Enabled", 70, cfg.Enabled, function(v)
     cfg.Enabled = v
+    statusLabel.Text = v and "Status: Running" or "Status: Idle"
 end)
 
-addToggle("Attack After TP", 85, cfg.AttackAfterTP, function(v)
-    cfg.AttackAfterTP = v
-end)
-
-addSlider("TP Delay (ms)", 125, 1, 10, cfg.TPDelay * 100, function(v)
-    cfg.TPDelay = v / 100
-end)
-
-addSlider("Behind Distance", 175, 1, 10, cfg.BehindDistance, function(v)
+addSlider("Behind Distance", 110, 1, 8, cfg.BehindDistance, function(v)
     cfg.BehindDistance = v
 end)
 
-addSlider("Max Distance", 225, 50, 1000, cfg.MaxDistance, function(v)
+addSlider("Attack Speed (ms)", 160, 5, 20, cfg.AttackSpeed * 100, function(v)
+    cfg.AttackSpeed = v / 100
+end)
+
+addSlider("Max Distance", 210, 100, 1000, cfg.MaxDistance, function(v)
     cfg.MaxDistance = v
 end)
 
@@ -217,7 +273,7 @@ close.Size = UDim2.new(0, 28, 0, 28)
 close.Position = UDim2.new(1, -32, 0, 3)
 close.BackgroundTransparency = 1
 close.Text = "×"
-close.TextColor3 = Color3.new(1,1,1)
+close.TextColor3 = Color3.new(1, 1, 1)
 close.Font = Enum.Font.GothamBold
 close.TextSize = 18
 close.Parent = frame
@@ -225,7 +281,7 @@ close.MouseButton1Click:Connect(function()
     frame.Visible = false
 end)
 
--- Toggle menu with RightShift
+-- RightShift to toggle menu
 UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
     if input.KeyCode == Enum.KeyCode.RightShift then
@@ -233,4 +289,23 @@ UIS.InputBegan:Connect(function(input, gp)
     end
 end)
 
-print("[Undead TP Kill] Loaded | RightShift = Menu")
+-- Status updater
+task.spawn(function()
+    while true do
+        if cfg.Enabled then
+            if currentTarget and isStillAlive(currentTarget) then
+                statusLabel.Text = "Killing: " .. currentTarget.model.Name
+                statusLabel.TextColor3 = Color3.fromRGB(255, 100, 100)
+            else
+                statusLabel.Text = "Looking for targets..."
+                statusLabel.TextColor3 = Color3.fromRGB(200, 200, 100)
+            end
+        else
+            statusLabel.Text = "Status: Idle"
+            statusLabel.TextColor3 = Color3.fromRGB(160, 160, 170)
+        end
+        task.wait(0.25)
+    end
+end)
+
+print("[Undead TP Kill v2] Loaded | RightShift = Menu")
