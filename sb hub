@@ -1221,7 +1221,7 @@ local MIN_SCALE, MAX_SCALE = 0.55, 1.6
 --// GUI ROOT
 
 local gui = mk("ScreenGui", {
-    Name = "mono scripter",
+    Name = "GloveGiver5000",
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     DisplayOrder = 50,
@@ -1336,7 +1336,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -(PAD + 44 + 150), 0, 14),
     Position = UDim2.fromOffset(PAD + 44, isMobile and 27 or 31),
     BackgroundTransparency = 1,
-    Text = "v3.4  ·  MONO  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges  ·  drag ◢ to rescale",
+    Text = "v3.5  ·  MONO  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges  ·  drag ◢ to rescale",
     TextColor3 = C.muted,
     Font = Enum.Font.Gotham,
     TextSize = isMobile and 8 or 10,
@@ -1979,20 +1979,21 @@ local farmFrame = contentFrames.farm
 local slapsFired = 0
 local collectedTotal = 0
 local folderFound = false
+local slapMode = "idle"
 local updateFarmLabel
 
 local slapToggle = createToggleCard(
     farmFrame,
     0,
-    "Slap Farm — 50 slaps/sec",
-    "Separate toggle for slap farming. Equips your glove if needed, fires Remotes.tool.use(\"slap\") and Remotes.tool.hit(\"slap\") 50 times a second. Flip off to stop instantly.",
+    "Slap Farm — per-glove hit remote",
+    "Separate toggle for slap farming. Equips your glove if needed, reads leaderstats.Glove, resolves that glove's real hit remote (Boxer/Default/Extended b, Dual/All GeneralHit, SnowHit, KSHit, ...), and fires it at nearby valid players' HumanoidRootPart plus Null's Imp. Boxer's 2025 hit debounce still caps real server-side slaps; the toggle counts fired hits. Flip off to stop instantly.",
     cfg.slapFarm,
     function(on)
         cfg.slapFarm = on
         if updateFarmLabel then
             updateFarmLabel()
         end
-        setStatus(on and "Slap Farm: ON (50/s)" or "Slap Farm: OFF", on and C.success or C.muted)
+        setStatus(on and "Slap Farm: ON" or "Slap Farm: OFF", on and C.success or C.muted)
     end
 )
 
@@ -2036,7 +2037,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -24, 1, -16),
     Position = UDim2.fromOffset(12, 8),
     BackgroundTransparency = 1,
-    Text = "Slap Farm: own toggle, 50 ticks per second (0.02s). Every tick it equips a held/backpack tool, activates it, fires Remotes.tool.use(\"slap\"), then fires Remotes.tool.hit(\"slap\", {Instance = HumanoidRootPart}) for up to 6 nearby players (NPCs as fallback). Auto Collect Slapples: no auto-arena code at all — nothing touches Lobby.Teleport1 and it never moves you. It just locates workspace.Arena.island5.Slapples and fires touch begin + end from your HumanoidRootPart into each slapple's Glove part every 0.5s, so enter the arena yourself.",
+    Text = "Slap Farm: own toggle, 20 cycles per second (0.05s). Reads the equipped glove from leaderstats.Glove (tool name fallback) and equips a backpack tool if none is held. Looks up the glove's real hit remote (Boxer/Default/Extended -> b, Dual/All -> GeneralHit, Snow -> SnowHit, Killstreak -> KSHit, ... then <Glove>Hit, then b/GeneralHit) and fires it at the nearest valid players' HumanoidRootPart (InLobby, Ragdolled and UnoReverseCard targets skipped; Null's Imp.Body and NPCs as fallback), up to 8 targets inside 60 studs. Boxer is not a shortcut: its 2025 hit debounce limits how many slaps the server will actually count. Auto Collect Slapples: no auto-arena code at all — nothing touches Lobby.Teleport1 and it never moves you. It just locates workspace.Arena.island5.Slapples and fires touch begin + end from your HumanoidRootPart into each slapple's Glove part every 0.5s, so enter the arena yourself.",
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
@@ -2053,9 +2054,10 @@ end
 
 updateFarmLabel = function()
     farmLabel.Text = string.format(
-        "Slaps %s  ·  Farm %s (%d fired)  ·  Slapples %d  ·  Folder %s",
+        "Slaps %s  ·  Farm %s [%s] (%d sent)  ·  Slapples %d  ·  Folder %s",
         currentSlaps(),
         slapToggle.on and "ON" or "OFF",
+        slapMode,
         slapsFired,
         collectedTotal,
         folderFound and "found" or "missing"
@@ -2063,95 +2065,250 @@ updateFarmLabel = function()
 end
 updateFarmLabel()
 
---// SLAP FARM (50 ticks/sec)
+--// SLAP FARM (per-glove hit remote)
+
+local SLAP_TICK = 0.05
+local SLAP_MAX_TARGETS = 8
+local SLAP_REACH = 60
+
+local GLOVE_HIT_REMOTES = {
+    boxer = "b",
+    default = "b",
+    extended = "b",
+    dual = "GeneralHit",
+    all = "GeneralHit",
+    brick = "BrickHit",
+    snow = "SnowHit",
+    fort = "Fort",
+    bomb = "BombHit",
+    replica = "ReplicaHit",
+    phase = "PhaseH",
+    shard = "ShardHIT",
+    bus = "hitbus",
+    null = "NullHit",
+    pusher = "PusherHit",
+    golden = "GoldenHit",
+    killstreak = "KSHit",
+    error = "Errorhit",
+    ghost = "GhostHit",
+    stun = "HtStun",
+    ["za hando"] = "zhramt",
+    magnet = "MagnetHIT",
+    anchor = "hitAnchor",
+    space = "HtSpace",
+    boomerang = "BoomerangH",
+    mail = "MailHit",
+    mr = "MisterHit",
+    reaper = "ReaperHit",
+    defense = "DefenseHit",
+    reverse = "ReverseHit",
+    shukuchi = "ShukuchiHit",
+    duelist = "DuelistHit",
+    woah = "woahHit",
+    ice = "IceHit",
+    adios = "hitAdios",
+    engineer = "engiehit",
+    rocky = "RockyHit",
+    conveyor = "ConvHit",
+    stop = "STOP",
+    phantom = "PhantomHit",
+    wormhole = "WormHit",
+    acrobat = "AcHit",
+    plague = "PlagueHit",
+    ["[redacted]"] = "ReHit",
+    warp = "WarpHt",
+    bubble = "BubbleHit",
+    jet = "JetHit",
+    potato = "potatohit",
+    bob = "bobhit",
+    spy = "SpyHit",
+    detonator = "DetonatorHit",
+    rage = "GRRRR",
+    trap = "traphi",
+    orbit = "Orbihit",
+    slapple = "SlappleHit",
+    disarm = "DisarmH",
+    dominance = "DominanceHit",
+    link = "LinkHit",
+    rojo = "RojoHit",
+    rob = "robhit",
+    rhythm = "rhythmhit",
+    nightmare = "nightmarehit",
+    hitman = "HitmanHit",
+    thor = "ThorHit",
+    retro = "RetroHit",
+    cloud = "CloudHit",
+    spin = "spinhit",
+    pylon = "PylonHit",
+    diamond = "DiamondHit",
+    megarock = "DiamondHit",
+    moon = "CelestialHit",
+    jupiter = "CelestialHit",
+    mitten = "MittenHit",
+    ["hallow jack"] = "HallowHIT",
+    overkill = "Overkillhit",
+    ["god's hand"] = "Godshand",
+    kinetic = "HtStun",
+}
+
+-- extra args a few gloves expect after the target part: hit:FireServer(part, extra...)
+local GLOVE_HIT_EXTRA_ARGS = {
+    stalker = { false, 45 },
+    glovel = { true },
+    mutation = { true },
+    mace = { 100 },
+}
+
+local function equippedGloveName(char)
+    local stats = LocalPlayer:FindFirstChild("leaderstats")
+    local glove = stats and stats:FindFirstChild("Glove")
+    if glove and type(glove.Value) == "string" and glove.Value ~= "" then
+        return glove.Value
+    end
+    local tool = char and char:FindFirstChildOfClass("Tool")
+    if tool then
+        return tool.Name
+    end
+    return nil
+end
+
+local function ensureGloveEquipped(char)
+    local existing = char and char:FindFirstChildOfClass("Tool")
+    if existing then
+        return existing
+    end
+    local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+    local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+    local tool = backpack and backpack:FindFirstChildOfClass("Tool")
+    if tool and humanoid then
+        pcall(function()
+            humanoid:EquipTool(tool)
+        end)
+        return char:FindFirstChildOfClass("Tool") or tool
+    end
+    return nil
+end
+
+local function resolveHitRemote(gloveName)
+    local candidates = {}
+    local key = tostring(gloveName or ""):lower()
+    local mapped = GLOVE_HIT_REMOTES[key]
+    if mapped then
+        candidates[#candidates + 1] = mapped
+    end
+    if gloveName and gloveName ~= "" then
+        candidates[#candidates + 1] = gloveName .. "Hit"
+        candidates[#candidates + 1] = gloveName .. "hit"
+    end
+    candidates[#candidates + 1] = "b"
+    candidates[#candidates + 1] = "GeneralHit"
+    for _, name in ipairs(candidates) do
+        local remote = ReplicatedStorage:FindFirstChild(name)
+        if remote and remote:IsA("RemoteEvent") then
+            return remote, name
+        end
+    end
+    return nil, nil
+end
+
+local function collectSlapTargets(originPos)
+    local targets = {}
+    local function consider(part)
+        if not part or not part:IsA("BasePart") then
+            return
+        end
+        local dist = 0
+        if originPos then
+            dist = (part.Position - originPos).Magnitude
+        end
+        targets[#targets + 1] = { part = part, dist = dist }
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local char = plr.Character
+            if char then
+                local humanoid = char:FindFirstChildOfClass("Humanoid")
+                local hrp = char:FindFirstChild("HumanoidRootPart")
+                local inLobby = char:FindFirstChild("InLobby")
+                local ragdolled = char:FindFirstChild("Ragdolled")
+                local head = char:FindFirstChild("Head")
+                local lobbyBlocked = inLobby ~= nil and ((inLobby:IsA("BoolValue") and inLobby.Value) or not inLobby:IsA("BoolValue"))
+                local ragBlocked = ragdolled ~= nil and ragdolled:IsA("BoolValue") and ragdolled.Value
+                local reversed = head ~= nil and head:FindFirstChild("UnoReverseCard") ~= nil
+                if humanoid and humanoid.Health > 0 and hrp and not lobbyBlocked and not ragBlocked and not reversed then
+                    consider(hrp)
+                end
+            end
+        end
+    end
+    local imp = workspace:FindFirstChild("Imp")
+    local impBody = imp and imp:FindFirstChild("Body")
+    consider(impBody)
+    local npcs = workspace:FindFirstChild("NPCs")
+    if npcs then
+        local scanned = 0
+        for _, npc in ipairs(npcs:GetChildren()) do
+            scanned += 1
+            if scanned > 50 then
+                break
+            end
+            consider(npc:FindFirstChild("HumanoidRootPart"))
+        end
+    end
+    table.sort(targets, function(a, b)
+        return a.dist < b.dist
+    end)
+    return targets
+end
 
 local function fireSlapTick()
     local char = LocalPlayer.Character
     if not char then
-        return 0
+        return 0, "no character"
     end
-    local humanoid = char:FindFirstChildOfClass("Humanoid")
-    local tool = char:FindFirstChildOfClass("Tool")
-    if not tool then
-        local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
-        tool = backpack and backpack:FindFirstChildOfClass("Tool")
-        if tool and humanoid then
-            pcall(function()
-                humanoid:EquipTool(tool)
-            end)
-            tool = char:FindFirstChildOfClass("Tool") or tool
-        end
+    ensureGloveEquipped(char)
+    local gloveName = equippedGloveName(char)
+    local key = tostring(gloveName or ""):lower()
+    local hit, hitName = resolveHitRemote(gloveName)
+    if not hit then
+        return 0, "no hit remote"
     end
-    if not tool then
-        return 0
-    end
-    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
-    local toolRem = remotes and remotes:FindFirstChild("tool")
-    if not toolRem then
-        return 0
-    end
-    local use = toolRem:FindFirstChild("use")
-    local hit = toolRem:FindFirstChild("hit")
-    pcall(function()
-        tool:Activate()
-    end)
-    if use then
-        pcall(function()
-            use:FireServer("slap")
-        end)
-    end
+    local origin = char:FindFirstChild("HumanoidRootPart")
+    local originPos = origin and origin.Position
+    local extra = GLOVE_HIT_EXTRA_ARGS[key]
     local fired = 0
-    if hit then
-        local sent = 0
-        local function send(target)
-            if sent >= 6 or not target then
-                return
-            end
-            sent += 1
+    for _, target in ipairs(collectSlapTargets(originPos)) do
+        if fired >= SLAP_MAX_TARGETS then
+            break
+        end
+        if target.dist <= SLAP_REACH then
             pcall(function()
-                hit:FireServer("slap", { Instance = target })
+                if extra then
+                    hit:FireServer(target.part, table.unpack(extra))
+                else
+                    hit:FireServer(target.part)
+                end
             end)
             fired += 1
         end
-        for _, plr in ipairs(Players:GetPlayers()) do
-            if sent >= 6 then
-                break
-            end
-            if plr ~= LocalPlayer then
-                local c = plr.Character
-                local hrp = c and c:FindFirstChild("HumanoidRootPart")
-                if hrp then
-                    send(hrp)
-                end
-            end
-        end
-        if sent < 6 then
-            local npcs = workspace:FindFirstChild("NPCs")
-            if npcs then
-                for _, npc in ipairs(npcs:GetChildren()) do
-                    if sent >= 6 then
-                        break
-                    end
-                    local hrp = npc:FindFirstChild("HumanoidRootPart")
-                    if hrp then
-                        send(hrp)
-                    end
-                end
-            end
-        end
     end
-    return fired
+    return fired, tostring(hitName) .. "/" .. tostring(gloveName or "?")
 end
 
 task.spawn(function()
     while alive and gui.Parent do
         if slapToggle.on then
-            local ok, n = pcall(fireSlapTick)
-            if ok and n and n > 0 then
-                slapsFired += n
+            local ok, n, mode = pcall(fireSlapTick)
+            if ok then
+                if type(n) == "number" and n > 0 then
+                    slapsFired += n
+                end
+                if type(mode) == "string" then
+                    slapMode = mode
+                end
             end
         end
-        task.wait(0.02)
+        task.wait(SLAP_TICK)
     end
 end)
 
