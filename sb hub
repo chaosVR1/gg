@@ -62,6 +62,9 @@ end
 if cfg.autoSlapple == nil then
     cfg.autoSlapple = true
 end
+if cfg.slapFarm == nil then
+    cfg.slapFarm = true
+end
 env.GG5000Config = cfg
 
 local alive = true
@@ -1335,7 +1338,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -(PAD + 44 + 150), 0, 14),
     Position = UDim2.fromOffset(PAD + 44, isMobile and 27 or 31),
     BackgroundTransparency = 1,
-    Text = "v3.2  ·  MONO  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges  ·  drag ◢ to rescale",
+    Text = "v3.3  ·  MONO  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges  ·  drag ◢ to rescale",
     TextColor3 = C.muted,
     Font = Enum.Font.Gotham,
     TextSize = isMobile and 8 or 10,
@@ -1975,17 +1978,32 @@ end
 --// AUTO FARM TAB
 
 local farmFrame = contentFrames.farm
-local sweeps = 0
+local slapsFired = 0
+local slapsPermitted = 0
 local collectedTotal = 0
 local folderFound = false
-local arenaHits = 0
 local updateFarmLabel
+
+local slapToggle = createToggleCard(
+    farmFrame,
+    0,
+    "Slap Farm — 50 slaps/sec",
+    "Fires the slap remote 50 times a second and sends hit calls at nearby players' HumanoidRootParts. Equips your current glove on demand. Flip off to stop instantly.",
+    cfg.slapFarm,
+    function(on)
+        cfg.slapFarm = on
+        if updateFarmLabel then
+            updateFarmLabel()
+        end
+        setStatus(on and "Slap Farm: ON (50/s)" or "Slap Farm: OFF", on and C.success or C.muted)
+    end
+)
 
 local slappleToggle = createToggleCard(
     farmFrame,
-    0,
+    76,
     "Auto Collect Slapples",
-    "Enters the arena if needed, finds workspace.Arena.island5.Slapples, and fires touch events on every slapple's Glove part. Scans on a 0.5s loop with a hard child cap so it stays smooth.",
+    "Finds workspace.Arena.island5.Slapples and fires touch events on every slapple's Glove part. Only works while you're already in the arena — no auto portal.",
     cfg.autoSlapple,
     function(on)
         cfg.autoSlapple = on
@@ -1998,18 +2016,19 @@ local slappleToggle = createToggleCard(
 
 local farmLabel = mk("TextLabel", {
     Size = UDim2.fromOffset(CONTENT_W, 22),
-    Position = UDim2.fromOffset(6, 78),
+    Position = UDim2.fromOffset(6, 152),
     BackgroundTransparency = 1,
     Text = "",
     TextColor3 = C.accent2,
     Font = Enum.Font.GothamMedium,
     TextSize = isMobile and 11 or 12,
     TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
 }, farmFrame)
 
 local farmInfo = mk("Frame", {
-    Size = UDim2.fromOffset(CONTENT_W, 104),
-    Position = UDim2.fromOffset(0, 108),
+    Size = UDim2.fromOffset(CONTENT_W, 116),
+    Position = UDim2.fromOffset(0, 180),
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
 }, farmFrame)
@@ -2020,7 +2039,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -24, 1, -16),
     Position = UDim2.fromOffset(12, 8),
     BackgroundTransparency = 1,
-    Text = "Slapples spawn under workspace.Arena.island5.Slapples as models holding a Glove part with a TouchTransmitter. The collector enters the arena through Lobby.Teleport1 if you aren't already in it, then fires touch begin + end between your HumanoidRootPart and every Glove part, which the server reads as a pickup. Golden slapples are covered by the same Glove part. If the folder isn't found the footer says so.",
+    Text = "Slap Farm: every 0.02s it equips a tool, fires Remotes.tool.use(\"slap\"), then fires Remotes.tool.hit(\"slap\", {Instance = HumanoidRootPart}) for up to 6 nearby players (NPCs as fallback). 50 ticks per second. Auto Collect Slapples stays arena-only: it never touches Lobby.Teleport1, so enter the arena yourself first. It finds workspace.Arena.island5.Slapples and fires touch begin + end from your HumanoidRootPart into each slapple's Glove part.",
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
@@ -2029,19 +2048,124 @@ mk("TextLabel", {
     TextSize = isMobile and 10 or 11,
 }, farmInfo)
 
+local function currentSlaps()
+    local stats = LocalPlayer:FindFirstChild("leaderstats")
+    local s = stats and stats:FindFirstChild("Slaps")
+    return s and tostring(s.Value) or "?"
+end
+
 updateFarmLabel = function()
     farmLabel.Text = string.format(
-        "Sweeps %d  ·  Slapples hit %d  ·  Folder %s  ·  Arena %s  ·  Auto %s",
-        sweeps,
+        "Slaps %s  ·  Farm %s (%d fired)  ·  Slapples %d  ·  Folder %s",
+        currentSlaps(),
+        slapToggle.on and "ON" or "OFF",
+        slapsFired,
         collectedTotal,
-        folderFound and "found" or "missing",
-        arenaHits > 0 and "entered" or "not entered",
-        slappleToggle.on and "ON" or "OFF"
+        folderFound and "found" or "missing"
     )
 end
 updateFarmLabel()
 
---// SLAPPLE COLLECTOR (real implementation)
+--// SLAP FARM (50 ticks/sec)
+
+local function fireSlapTick()
+    local char = LocalPlayer.Character
+    if not char then
+        return 0
+    end
+    local humanoid = char:FindFirstChildOfClass("Humanoid")
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then
+        local backpack = LocalPlayer:FindFirstChildOfClass("Backpack")
+        tool = backpack and backpack:FindFirstChildOfClass("Tool")
+        if tool and humanoid then
+            pcall(function()
+                humanoid:EquipTool(tool)
+            end)
+            tool = char:FindFirstChildOfClass("Tool") or tool
+        end
+    end
+    if not tool then
+        return 0
+    end
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    local toolRem = remotes and remotes:FindFirstChild("tool")
+    if not toolRem then
+        return 0
+    end
+    local use = toolRem:FindFirstChild("use")
+    local hit = toolRem:FindFirstChild("hit")
+    if use then
+        pcall(function()
+            use:FireServer("slap")
+        end)
+    end
+    local fired = 0
+    if hit then
+        local sent = 0
+        local function send(target)
+            if sent >= 6 or not target then
+                return
+            end
+            sent += 1
+            pcall(function()
+                hit:FireServer("slap", { Instance = target })
+            end)
+            fired += 1
+        end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if sent >= 6 then
+                break
+            end
+            if plr ~= LocalPlayer then
+                local c = plr.Character
+                local hrp = c and c:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    send(hrp)
+                end
+            end
+        end
+        if sent < 6 then
+            local npcs = workspace:FindFirstChild("NPCs")
+            if npcs then
+                for _, npc in ipairs(npcs:GetChildren()) do
+                    if sent >= 6 then
+                        break
+                    end
+                    local hrp = npc:FindFirstChild("HumanoidRootPart")
+                    if hrp then
+                        send(hrp)
+                    end
+                end
+            end
+        end
+    end
+    return fired
+end
+
+task.spawn(function()
+    while alive and gui.Parent do
+        if slapToggle.on then
+            local ok, n = pcall(fireSlapTick)
+            if ok and n and n > 0 then
+                slapsFired += n
+                slapsPermitted += 1
+            end
+        end
+        task.wait(0.02)
+    end
+end)
+
+task.spawn(function()
+    while alive and gui.Parent do
+        if slapToggle.on then
+            updateFarmLabel()
+        end
+        task.wait(0.25)
+    end
+end)
+
+--// SLAPPLE COLLECTOR (arena only, no auto portal)
 
 local function findSlapplesFolder()
     local arena = workspace:FindFirstChild("Arena")
@@ -2075,34 +2199,6 @@ local function findSlapplesFolder()
     return nil
 end
 
-local lastArenaAttempt = 0
-local function ensureInArena()
-    local char = LocalPlayer.Character
-    if not char then
-        return false
-    end
-    if char:FindFirstChild("entered") then
-        return true
-    end
-    local now = tick()
-    if now - lastArenaAttempt < 2 then
-        return false
-    end
-    lastArenaAttempt = now
-    local hrp = char:FindFirstChild("HumanoidRootPart")
-    local lobby = workspace:FindFirstChild("Lobby")
-    local pad = lobby and lobby:FindFirstChild("Teleport1")
-    if not hrp or not pad or type(firetouchinterest) ~= "function" then
-        return false
-    end
-    local ok1 = pcall(firetouchinterest, hrp, pad, 0)
-    local ok2 = pcall(firetouchinterest, hrp, pad, 1)
-    if ok1 or ok2 then
-        arenaHits += 1
-    end
-    return char:FindFirstChild("entered") ~= nil
-end
-
 local function collectSlapples()
     local folder = findSlapplesFolder()
     folderFound = folder ~= nil
@@ -2112,6 +2208,9 @@ local function collectSlapples()
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then
+        return 0, true
+    end
+    if not char:FindFirstChild("entered") then
         return 0, true
     end
     local hits = 0
@@ -2130,19 +2229,10 @@ local function collectSlapples()
                 part = g
             end
         end
-        if part then
-            local touched = false
-            if type(firetouchinterest) == "function" then
-                local ok1 = pcall(firetouchinterest, hrp, part, 0)
-                local ok2 = pcall(firetouchinterest, hrp, part, 1)
-                touched = ok1 or ok2
-            end
-            if not touched and type(firetouchinterest) == "function" then
-                pcall(firetouchinterest, hrp, part, 0)
-                pcall(firetouchinterest, hrp, part, 1)
-                touched = true
-            end
-            if touched then
+        if part and type(firetouchinterest) == "function" then
+            local ok1 = pcall(firetouchinterest, hrp, part, 0)
+            local ok2 = pcall(firetouchinterest, hrp, part, 1)
+            if ok1 or ok2 then
                 hits += 1
             end
         end
@@ -2153,9 +2243,7 @@ end
 task.spawn(function()
     while alive and gui.Parent do
         if slappleToggle.on then
-            pcall(ensureInArena)
             local ok, n, found = pcall(collectSlapples)
-            sweeps += 1
             if ok and found and n and n > 0 then
                 collectedTotal += n
             end
