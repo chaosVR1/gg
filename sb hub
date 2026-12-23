@@ -1,0 +1,1052 @@
+local Players = game:GetService("Players")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local LocalPlayer = Players.LocalPlayer
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+local C = {
+    panel = Color3.fromRGB(23, 25, 36),
+    card = Color3.fromRGB(33, 36, 52),
+    cardHover = Color3.fromRGB(45, 49, 72),
+    stroke = Color3.fromRGB(58, 62, 88),
+    text = Color3.fromRGB(240, 242, 250),
+    muted = Color3.fromRGB(140, 146, 170),
+    accent = Color3.fromRGB(124, 92, 255),
+    accent2 = Color3.fromRGB(64, 224, 208),
+    danger = Color3.fromRGB(255, 107, 129),
+    success = Color3.fromRGB(110, 231, 160),
+}
+
+local function addCorner(inst, radius)
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, radius)
+    c.Parent = inst
+    return c
+end
+
+local function addStroke(inst, color, thickness, transparency)
+    local s = Instance.new("UIStroke")
+    s.Color = color
+    s.Thickness = thickness or 1
+    s.Transparency = transparency or 0
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    s.Parent = inst
+    return s
+end
+
+--// ACTIONS
+
+local function url(source, nocache)
+    return function()
+        local fn = loadstring(game:HttpGet(source, nocache))
+        if type(fn) == "function" then
+            fn()
+        end
+    end
+end
+
+local function runCamera()
+    local RS = game:GetService("ReplicatedStorage")
+    local VIM = game:GetService("VirtualInputManager")
+    local player = Players.LocalPlayer
+    local char = player.Character or player.CharacterAdded:Wait()
+    local hrp = char:WaitForChild("HumanoidRootPart")
+    local humanoid = char:WaitForChild("Humanoid")
+    local camRemotes = RS.Assets.Obtainments.Camera.Remotes
+    local isPhotoValid = camRemotes.IsPhotoValid
+
+    local function tp(pos)
+        hrp.CFrame = CFrame.new(pos + Vector3.new(0, 4, 0))
+        task.wait(0.35)
+    end
+
+    local function pressQ()
+        VIM:SendKeyEvent(true, Enum.KeyCode.Q, false, game)
+        task.wait(0.15)
+        VIM:SendKeyEvent(false, Enum.KeyCode.Q, false, game)
+        task.wait(0.5)
+    end
+
+    local function waitFor(condition, timeout)
+        local t = tick()
+        repeat
+            task.wait(0.25)
+        until condition() or tick() - t > (timeout or 15)
+        return condition()
+    end
+
+    pressQ()
+
+    local CAMERA_SPAWN = Vector3.new(-385.063934, 52.0801315, 2.81142139)
+    tp(CAMERA_SPAWN)
+
+    local cameraModel = nil
+
+    local gotIt = waitFor(function()
+        for _, v in ipairs(workspace:GetDescendants()) do
+            if v.Name == "CameraModel" and v:IsA("Model") then
+                cameraModel = v
+                return true
+            end
+        end
+    end, 0.4)
+
+    if not gotIt or not cameraModel then
+        pressQ()
+        tp(CAMERA_SPAWN)
+
+        waitFor(function()
+            for _, v in ipairs(workspace:GetDescendants()) do
+                if v.Name == "CameraModel" and v:IsA("Model") then
+                    cameraModel = v
+                    return true
+                end
+            end
+        end, 0.4)
+    end
+
+    if cameraModel then
+        local camPartPos = cameraModel.PrimaryPart and cameraModel.PrimaryPart.Position or cameraModel:GetPivot().Position
+        tp(camPartPos)
+
+        local prompt = cameraModel:FindFirstChildWhichIsA("ProximityPrompt", true)
+
+        if prompt then
+            fireproximityprompt(prompt)
+        end
+    end
+
+    task.wait(1.5)
+
+    local camTool = player.Backpack:FindFirstChild("Camera") or (char and char:FindFirstChild("Camera"))
+
+    if camTool then
+        humanoid:EquipTool(camTool)
+        task.wait(1.2)
+    end
+
+    local PNG_SPOTS = {
+        {"1", Vector3.new(316.721, 31.268, 188.642), Vector3.new(0.996, 0, -0.087)},
+        {"2", Vector3.new(-128.993, -1.786, 125.199), Vector3.new(0.705, 0, -0.709)},
+        {"3", Vector3.new(-274.513, -19.490, -10.172), Vector3.new(-0.714, 0, 0.700)},
+        {"4", Vector3.new(-425.410, 56.777, -23.400), Vector3.new(0, 0, 1)},
+        {"5", Vector3.new(-8.155, -2.694, -208.862), Vector3.new(-0.985, 0, -0.174)},
+        {"6", Vector3.new(242.086, -10.646, -25.781), Vector3.new(0.445, 0, 0.895)},
+        {"7", Vector3.new(116.677, -2.879, 1.637), Vector3.new(-0.991, 0, 0.131)},
+    }
+
+    local function photographPart(part, lookVec)
+        local standPos = part.Position + lookVec * 7
+        tp(standPos)
+        workspace.CurrentCamera.CFrame = CFrame.lookAt(
+            standPos + Vector3.new(0, 2, 0),
+            part.Position
+        )
+        task.wait(0.25)
+
+        local ok, result = pcall(function()
+            return isPhotoValid:InvokeServer(part)
+        end)
+
+        if ok and result then
+            part:Destroy()
+            return true
+        elseif ok then
+            VIM:SendMouseButtonEvent(0, 0, 0, true, game, 1)
+            task.wait(0.05)
+            VIM:SendMouseButtonEvent(0, 0, 0, false, game, 1)
+            task.wait(0.4)
+            return false
+        else
+            return false
+        end
+    end
+
+    local folder = workspace:FindFirstChild("Camera_Obtainment_PNGS")
+
+    if not folder then
+        return
+    end
+
+    local taken = 0
+
+    for _, spot in ipairs(PNG_SPOTS) do
+        local _, targetPos, lookVec = spot[1], spot[2], spot[3]
+        local matchedPart = nil
+
+        for _, p in ipairs(folder:GetChildren()) do
+            if p:IsA("BasePart") and (p.Position - targetPos).Magnitude < 2 then
+                matchedPart = p
+                break
+            end
+        end
+
+        if matchedPart then
+            local success = photographPart(matchedPart, lookVec)
+            if success then
+                taken += 1
+            end
+        end
+        task.wait(0.5)
+    end
+end
+
+local entries = {
+    {
+        name = "get eggler",
+        info = "for eggler after u executed the script u get all of the eggs after that rejoin and after rejoining u need to collect the quest easter egg hunter from the hitman after u do that behind hitman theres a room go there and press the egg what has a dog face",
+        run = url("https://pastefy.app/Fi5D2Me6/raw"),
+    },
+    {
+        name = "get g-x",
+        info = "get g-x glove with only 1 click! (you get teleported)",
+        run = url("https://pastefy.app/hy4al8Ya/raw"),
+    },
+    {
+        name = "get doorkeeper",
+        info = "get doorkeeper with only 1 click too! (you also get teleported)",
+        run = url("https://pastefy.app/zbj5RgPl/raw"),
+    },
+    {
+        name = "copy script",
+        info = "it copies that gui inside of your clipboard",
+        run = function()
+            setclipboard([[loadstring(game:HttpGet("https://raw.githubusercontent.com/thiccnegative123/slap-battles/refs/heads/main/my%20badge%20giver%20REAL"))()]])
+            return "Copied badge giver script to clipboard"
+        end,
+    },
+    {
+        name = "get recall",
+        info = "get recall with 1 click! (youll die for that glove)",
+        run = url("https://raw.githubusercontent.com/nerna-coder/Recall/refs/heads/main/slap-battlea.lua"),
+    },
+    {
+        name = "get lotus",
+        info = "get lotus with 1 click! (u get teleported)",
+        run = url("https://pastefy.app/Ds8bqkE9/raw"),
+    },
+    {
+        name = "get camera",
+        info = "get camera with 1 click! (you get teleported around the map for it)",
+        run = runCamera,
+    },
+    {
+        name = "get conker",
+        info = "get conker with 1 click (you get teleported)",
+        run = url("https://pastefy.app/gU2Xz1Uf/raw"),
+    },
+    {
+        name = "get sand",
+        info = "get sand with 1 click! (you get teleported)",
+        run = url("https://pastefy.app/9w8Ijv04/raw", true),
+    },
+    {
+        name = "get riftshot",
+        info = "go to brazill portal and then execute the script",
+        run = function()
+            local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+            char.HumanoidRootPart.CFrame = CFrame.new(-260, 16, 477)
+            task.wait()
+            game:GetService("ReplicatedStorage").RemoteEvents.TargetPractice.OnComplete:FireServer()
+        end,
+    },
+    {
+        name = "get plate glove",
+        info = "after executing the plate glove script u need to wait a few mins to get the glove",
+        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/plate.lua"),
+    },
+    {
+        name = "pim bossfight",
+        info = "after u executed it it will teleport u to the pim bossfight after u defeated easy mode youll get marewader and after u defeated hard mode youll get static glove",
+        run = url("https://pastefy.app/cdBGlJKO/raw"),
+    },
+    {
+        name = "get avatar",
+        info = "youll need to be in the",
+        run = url("https://pastefy.app/Dl7q2Etq/raw"),
+    },
+    {
+        name = "get scythe",
+        info = "you need alchemist to get that glove",
+    },
+    {
+        name = "get clock",
+        info = "teleports you to the brazill portal and then gives you clock after u wait for like 1-2 mins",
+        run = url("https://raw.githubusercontent.com/Dusty1234567890/NewGloves/refs/heads/main/Clock"),
+    },
+    {
+        name = "get hexa",
+        info = "you need obby for that glove",
+        run = url("https://gist.githubusercontent.com/0-BaconScripter-0/7f1961f745ec16a72941a78087d968f2/raw/2005d288fa4a009ae55cc1fbf682b1a7d254b3e0/SB%20Auto%20Get%20Hexa"),
+    },
+    {
+        name = "get mouse",
+        info = "you need the el gato glove",
+        run = url("https://gist.githubusercontent.com/0-BaconScripter-0/a9184fdfdeb23e31d573906027ded865/raw/3d1f77ef703056b495fe536e68dab5119c6f2f97/SB%20Auto%20Get%20Mouse"),
+    },
+    {
+        name = "get dave",
+        info = "execute it in the dave bossfight",
+        run = url("https://pastefy.app/vGeCzh9G/raw"),
+    },
+    {
+        name = "get mortis",
+        info = "execute it in the bossfight",
+        run = url("https://pastefy.app/vGeCzh9G/raw"),
+    },
+    {
+        name = "get penguin",
+        info = "after executing the script it will teleport u in a room full of portals go inside of one and then execute the script",
+        run = url("https://pastefy.app/VMItZWRo/raw"),
+    },
+    {
+        name = "get slender",
+        info = "you need 26k slaps to get that glove",
+        run = url("https://pastefy.app/4fVIZ4LM/raw"),
+    },
+    {
+        name = "get swordfighter",
+        info = "you need retro to get swordfighter glove",
+        run = url("https://pastefy.app/vdeEnvpe/raw"),
+    },
+    {
+        name = "get metaverse",
+        info = "after u execute and teleport to the place youll have a script what will do everything for u you just need to click",
+        run = url("https://gist.githubusercontent.com/0-BaconScripter-0/d0f4f013c919c1dbb8dc59c49eae7723/raw/d582bd89b60c28f77a152660d4c877ee7aa2d0b9/SB%20Get%20Metaverse"),
+    },
+    {
+        name = "get shopkeeper",
+        info = "execute the script and enjo the money in your virtuell bank account",
+        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/Shopkeeper.lua"),
+    },
+    {
+        name = "get paint",
+        info = "go to the quest room where the htman is located then climb the ladder to go back for the lobby in the middle you find graffiti click it and youll get teleported i recommend using a speed script if this dosnt work or just use infinite yield located in the script",
+        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/paint.lua"),
+    },
+    {
+        name = "get debug",
+        info = "get debug with only 1 click",
+        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/debug.lua"),
+    },
+    {
+        name = "get reflect",
+        info = "You need to have ended 4 others hitman tasks and reedem the shatered mirror task, then go to the reflect place and then execute it",
+        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/reflect.lua"),
+    },
+    {
+        name = "get car keys",
+        info = "This script won't teleport you to the race you need to execute it after the race beggins",
+        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/car_keys_race.lua"),
+    },
+    {
+        name = "another badge hub!",
+        info = "this badge hub has some gloves to offer what isnt in this hub like: Iceskate, Lamp, Lag, Frostbite, Bind, Untiteled tag glove, Boxer, Fan, Hunter, Counter, Elude and Admin",
+        run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/BadgesHub", true),
+    },
+    {
+        name = "badge hub again",
+        info = "This badge hub has some gloves to offer what isnt in this hub like: Jet, Phase, Glitch, Materialize, Siphon, Hammer, Rattlebones, Kinetic, Suction and Glovel",
+        run = url("https://rawscripts.net/raw/OG-LOBBY!-Slap-Battles-Ultimate-badge-hub-by-nexer-SB-23960"),
+    },
+    {
+        name = "get all of the slap gloves",
+        info = "you need 12.75k slaps to unlock every slap glove",
+        run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/SFs/netzachtheme"),
+    },
+    {
+        name = "get collector",
+        info = "you need to be at the collector place for the script to run",
+        run = url("https://raw.githubusercontent.com/0-BaconScripter-0/Script/refs/heads/main/Slap%20Battles/Collector"),
+    },
+    {
+        name = "get water",
+        info = "you need alchemist for water",
+        run = url("https://raw.githubusercontent.com/nerna-coder/Auto_water/refs/heads/main/slap_battles.lua"),
+    },
+    {
+        name = "get slasher",
+        info = "if the shitty button wont work u need to go there manuelly",
+        run = url("https://pastefy.app/udY8vRew/raw"),
+    },
+    {
+        name = "mastery helper",
+        info = "it helps you get some masteries (alt account needed)",
+        run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/MH/Latest.lua"),
+    },
+    {
+        name = "get bob",
+        info = "you need counter and replica for bob glove",
+        run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/P/Autobob.luau"),
+    },
+    {
+        name = "get rob",
+        info = "you need to be in the rob bossfight room then execute it",
+        run = url("https://raw.githubusercontent.com/Giangplay/Slap_Battles/main/Slap_Battles.lua"),
+    },
+    {
+        name = "infinite yield",
+        info = "admin script",
+        run = url("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"),
+    },
+}
+
+--// GUI
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "GloveGiver5000"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 50
+gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+
+local W = isMobile and 340 or 580
+local PAD = isMobile and 12 or 14
+local COLS = isMobile and 2 or 3
+local ROWS = 3
+local GAP = isMobile and 8 or 10
+local ITEM_H = isMobile and 44 or 46
+local HEADER_H = isMobile and 50 or 54
+local SEARCH_H = 34
+local FOOTER_H = 34
+local NAV_W = isMobile and 70 or 78
+
+local perPage = COLS * ROWS
+local itemW = math.floor((W - PAD * 2 - GAP * (COLS - 1)) / COLS)
+local bodyH = ROWS * ITEM_H + (ROWS - 1) * GAP
+local searchY = HEADER_H + 2
+local bodyY = searchY + SEARCH_H + 8
+local footerY = bodyY + bodyH + 8
+local totalH = footerY + FOOTER_H + 10
+
+local window = Instance.new("Frame")
+window.Name = "Window"
+window.Size = UDim2.fromOffset(W, totalH)
+window.Position = UDim2.fromScale(0.5, 0.5)
+window.AnchorPoint = Vector2.new(0.5, 0.5)
+window.BackgroundColor3 = C.panel
+window.BorderSizePixel = 0
+window.ClipsDescendants = true
+window.Parent = gui
+addCorner(window, 16)
+addStroke(window, C.accent, 1.5, 0.35)
+
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = gui
+
+local function fitScale()
+    local cam = workspace.CurrentCamera
+    if not cam then
+        return
+    end
+    local vp = cam.ViewportSize
+    local s = math.min(1, (vp.X - 12) / W, (vp.Y - 12) / totalH)
+    uiScale.Scale = math.clamp(s, 0.55, 1)
+end
+fitScale()
+
+-- Header (drag zone)
+
+local header = Instance.new("Frame")
+header.Name = "Header"
+header.Size = UDim2.new(1, 0, 0, HEADER_H)
+header.Position = UDim2.fromOffset(0, 0)
+header.BackgroundTransparency = 1
+header.Parent = window
+header.ZIndex = 2
+
+local logo = Instance.new("Frame")
+logo.Size = UDim2.fromOffset(32, 32)
+logo.Position = UDim2.fromOffset(PAD, (HEADER_H - 32) / 2)
+logo.BackgroundColor3 = C.accent
+logo.BorderSizePixel = 0
+logo.Parent = header
+logo.ZIndex = 2
+addCorner(logo, 9)
+
+local logoText = Instance.new("TextLabel")
+logoText.Size = UDim2.fromScale(1, 1)
+logoText.BackgroundTransparency = 1
+logoText.Text = "GG"
+logoText.TextColor3 = C.text
+logoText.Font = Enum.Font.GothamBlack
+logoText.TextSize = 13
+logoText.Parent = logo
+logoText.ZIndex = 3
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, -(PAD + 42 + 76), 0, 22)
+title.Position = UDim2.fromOffset(PAD + 42, isMobile and 5 or 7)
+title.BackgroundTransparency = 1
+title.Text = "GLOVE GIVER 5000"
+title.TextColor3 = C.accent
+title.Font = Enum.Font.GothamBlack
+title.TextSize = isMobile and 15 or 19
+title.TextXAlignment = Enum.TextXAlignment.Left
+title.Parent = header
+title.ZIndex = 2
+
+local subtitle = Instance.new("TextLabel")
+subtitle.Size = UDim2.new(1, -(PAD + 42 + 76), 0, 14)
+subtitle.Position = UDim2.fromOffset(PAD + 42, isMobile and 27 or 29)
+subtitle.BackgroundTransparency = 1
+subtitle.Text = "GUI made by HAXAREBEST2  ·  " .. #entries .. " scripts"
+subtitle.TextColor3 = C.muted
+subtitle.Font = Enum.Font.Gotham
+subtitle.TextSize = isMobile and 10 or 11
+subtitle.TextXAlignment = Enum.TextXAlignment.Left
+subtitle.TextTruncate = Enum.TextTruncate.AtEnd
+subtitle.Parent = header
+subtitle.ZIndex = 2
+
+-- Window controls (siblings of header so dragging never eats their clicks)
+
+local controls = Instance.new("Frame")
+controls.Size = UDim2.fromOffset(60, 28)
+controls.Position = UDim2.new(1, -PAD, 0, (HEADER_H - 28) / 2)
+controls.AnchorPoint = Vector2.new(1, 0)
+controls.BackgroundTransparency = 1
+controls.Parent = window
+controls.ZIndex = 10
+
+local function controlButton(text, x)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(26, 26)
+    b.Position = UDim2.fromOffset(x, 1)
+    b.BackgroundColor3 = C.card
+    b.Text = text
+    b.TextColor3 = C.muted
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = 16
+    b.AutoButtonColor = false
+    b.Parent = controls
+    b.ZIndex = 11
+    addCorner(b, 7)
+    return b
+end
+
+local minBtn = controlButton("–", 0)
+local closeBtn = controlButton("×", 32)
+
+-- Search + page indicator
+
+local searchBox = Instance.new("TextBox")
+searchBox.Size = UDim2.fromOffset(W - PAD * 2 - 74, SEARCH_H)
+searchBox.Position = UDim2.fromOffset(PAD, searchY)
+searchBox.BackgroundColor3 = C.card
+searchBox.BorderSizePixel = 0
+searchBox.Text = ""
+searchBox.PlaceholderText = "Search gloves, badges, scripts..."
+searchBox.PlaceholderColor3 = C.muted
+searchBox.TextColor3 = C.text
+searchBox.TextSize = isMobile and 12 or 14
+searchBox.Font = Enum.Font.Gotham
+searchBox.TextXAlignment = Enum.TextXAlignment.Left
+searchBox.ClearTextOnFocus = false
+searchBox.Parent = window
+addCorner(searchBox, 8)
+addStroke(searchBox, C.stroke, 1, 0.4)
+
+local searchPad = Instance.new("UIPadding")
+searchPad.PaddingLeft = UDim.new(0, 10)
+searchPad.PaddingRight = UDim.new(0, 10)
+searchPad.Parent = searchBox
+
+local pageLabel = Instance.new("TextLabel")
+pageLabel.Size = UDim2.fromOffset(64, SEARCH_H)
+pageLabel.Position = UDim2.fromOffset(W - PAD - 64, searchY)
+pageLabel.BackgroundColor3 = C.card
+pageLabel.TextColor3 = C.muted
+pageLabel.Font = Enum.Font.GothamMedium
+pageLabel.TextSize = isMobile and 12 or 13
+pageLabel.Text = "1 / 1"
+pageLabel.Parent = window
+addCorner(pageLabel, 8)
+addStroke(pageLabel, C.stroke, 1, 0.5)
+
+-- Body grid
+
+local body = Instance.new("Frame")
+body.Name = "Body"
+body.Size = UDim2.fromOffset(W - PAD * 2, bodyH)
+body.Position = UDim2.fromOffset(PAD, bodyY)
+body.BackgroundTransparency = 1
+body.Parent = window
+
+local emptyLabel = Instance.new("TextLabel")
+emptyLabel.Size = UDim2.fromScale(1, 1)
+emptyLabel.BackgroundTransparency = 1
+emptyLabel.Text = ""
+emptyLabel.TextColor3 = C.muted
+emptyLabel.Font = Enum.Font.Gotham
+emptyLabel.TextSize = isMobile and 12 or 14
+emptyLabel.TextWrapped = true
+emptyLabel.Visible = false
+emptyLabel.Parent = body
+emptyLabel.ZIndex = 2
+
+local slots = {}
+for i = 1, perPage do
+    local col = (i - 1) % COLS
+    local row = math.floor((i - 1) / COLS)
+
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.fromOffset(itemW, ITEM_H)
+    btn.Position = UDim2.fromOffset(col * (itemW + GAP), row * (ITEM_H + GAP))
+    btn.BackgroundColor3 = C.card
+    btn.BorderSizePixel = 0
+    btn.Text = ""
+    btn.AutoButtonColor = false
+    btn.Parent = body
+    addCorner(btn, 9)
+    local st = addStroke(btn, C.stroke, 1, 0.5)
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1, -34, 1, 0)
+    label.Position = UDim2.fromOffset(10, 0)
+    label.BackgroundTransparency = 1
+    label.Text = ""
+    label.TextColor3 = C.text
+    label.Font = Enum.Font.GothamMedium
+    label.TextSize = isMobile and 12 or 13
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.TextYAlignment = Enum.TextYAlignment.Center
+    label.TextTruncate = Enum.TextTruncate.AtEnd
+    label.Parent = btn
+    label.ZIndex = 2
+
+    local infoBtn = Instance.new("TextButton")
+    infoBtn.Size = UDim2.fromOffset(20, 20)
+    infoBtn.Position = UDim2.new(1, -26, 0.5, -10)
+    infoBtn.BackgroundColor3 = C.stroke
+    infoBtn.Text = "i"
+    infoBtn.TextColor3 = C.muted
+    infoBtn.Font = Enum.Font.GothamBold
+    infoBtn.TextSize = 13
+    infoBtn.AutoButtonColor = false
+    infoBtn.Parent = btn
+    infoBtn.ZIndex = 3
+    addCorner(infoBtn, 6)
+
+    local slot = { btn = btn, label = label, info = infoBtn, stroke = st, entry = nil }
+
+    btn.MouseEnter:Connect(function()
+        if not slot.entry then
+            return
+        end
+        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = C.cardHover }):Play()
+        st.Color = C.accent
+        st.Transparency = 0.1
+    end)
+
+    btn.MouseLeave:Connect(function()
+        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = C.card }):Play()
+        st.Color = C.stroke
+        st.Transparency = 0.5
+    end)
+
+    infoBtn.MouseEnter:Connect(function()
+        TweenService:Create(infoBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.accent, TextColor3 = C.text }):Play()
+    end)
+
+    infoBtn.MouseLeave:Connect(function()
+        TweenService:Create(infoBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.stroke, TextColor3 = C.muted }):Play()
+    end)
+
+    btn.MouseButton1Click:Connect(function()
+        local e = slot.entry
+        if not e then
+            return
+        end
+        if e.run then
+            safeRun(e)
+        else
+            setStatus("No script linked for \"" .. e.name .. "\" yet", C.muted)
+        end
+    end)
+
+    infoBtn.MouseButton1Click:Connect(function()
+        local e = slot.entry
+        if e then
+            openInfo(e)
+        end
+    end)
+
+    slots[i] = slot
+end
+
+-- Footer nav + status
+
+local function footerButton(text, x)
+    local b = Instance.new("TextButton")
+    b.Size = UDim2.fromOffset(NAV_W, FOOTER_H)
+    b.Position = UDim2.fromOffset(x, footerY)
+    b.BackgroundColor3 = C.card
+    b.BorderSizePixel = 0
+    b.Text = text
+    b.TextColor3 = C.text
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = isMobile and 12 or 13
+    b.AutoButtonColor = false
+    b.Parent = window
+    addCorner(b, 8)
+    addStroke(b, C.stroke, 1, 0.5)
+    return b
+end
+
+local prevBtn = footerButton("‹ Prev", PAD)
+local nextBtn = footerButton("Next ›", W - PAD - NAV_W)
+
+local statusLabel = Instance.new("TextLabel")
+statusLabel.Size = UDim2.fromOffset(W - 2 * (PAD + NAV_W + 8), FOOTER_H)
+statusLabel.Position = UDim2.fromOffset(PAD + NAV_W + 8, footerY)
+statusLabel.BackgroundTransparency = 1
+statusLabel.Text = "Ready  ·  " .. #entries .. " scripts"
+statusLabel.TextColor3 = C.muted
+statusLabel.Font = Enum.Font.Gotham
+statusLabel.TextSize = isMobile and 11 or 12
+statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+statusLabel.Parent = window
+
+local statusSeq = 0
+local function setStatus(msg, color)
+    statusSeq += 1
+    local seq = statusSeq
+    statusLabel.Text = msg
+    statusLabel.TextColor3 = color or C.muted
+    task.delay(6, function()
+        if seq == statusSeq then
+            statusLabel.Text = "Ready  ·  " .. #entries .. " scripts"
+            statusLabel.TextColor3 = C.muted
+        end
+    end)
+end
+
+local function safeRun(entry)
+    setStatus("Running: " .. entry.name, C.muted)
+    local ok, res = pcall(entry.run)
+    if not ok then
+        setStatus("Error: " .. tostring(res), C.danger)
+    elseif type(res) == "string" then
+        setStatus(res, C.success)
+    else
+        setStatus("Done: " .. entry.name, C.success)
+    end
+end
+
+-- Info modal
+
+local infoOverlay = Instance.new("Frame")
+infoOverlay.Name = "InfoOverlay"
+infoOverlay.Size = UDim2.fromScale(1, 1)
+infoOverlay.Position = UDim2.fromScale(0, 0)
+infoOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
+infoOverlay.BackgroundTransparency = 0.5
+infoOverlay.BorderSizePixel = 0
+infoOverlay.Visible = false
+infoOverlay.Parent = gui
+infoOverlay.ZIndex = 100
+
+local cardW = isMobile and 300 or 440
+local cardH = isMobile and 300 or 310
+
+local infoCard = Instance.new("Frame")
+infoCard.Size = UDim2.fromOffset(cardW, cardH)
+infoCard.Position = UDim2.fromScale(0.5, 0.5)
+infoCard.AnchorPoint = Vector2.new(0.5, 0.5)
+infoCard.BackgroundColor3 = C.panel
+infoCard.BorderSizePixel = 0
+infoCard.Parent = infoOverlay
+infoCard.ZIndex = 101
+addCorner(infoCard, 14)
+addStroke(infoCard, C.accent, 1.5, 0.35)
+
+local infoCardTitle = Instance.new("TextLabel")
+infoCardTitle.Size = UDim2.new(1, -32, 0, 26)
+infoCardTitle.Position = UDim2.fromOffset(16, 12)
+infoCardTitle.BackgroundTransparency = 1
+infoCardTitle.Text = "INFO"
+infoCardTitle.TextColor3 = C.accent2
+infoCardTitle.Font = Enum.Font.GothamBold
+infoCardTitle.TextSize = isMobile and 14 or 16
+infoCardTitle.TextXAlignment = Enum.TextXAlignment.Left
+infoCardTitle.TextTruncate = Enum.TextTruncate.AtEnd
+infoCardTitle.Parent = infoCard
+infoCardTitle.ZIndex = 102
+
+local infoScroll = Instance.new("ScrollingFrame")
+infoScroll.Size = UDim2.new(1, -32, 1, -98)
+infoScroll.Position = UDim2.fromOffset(16, 44)
+infoScroll.BackgroundColor3 = C.card
+infoScroll.BorderSizePixel = 0
+infoScroll.ScrollBarThickness = 4
+infoScroll.ScrollBarImageColor3 = C.accent
+infoScroll.ScrollingDirection = Enum.ScrollingDirection.Y
+infoScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+infoScroll.CanvasSize = UDim2.new()
+infoScroll.Parent = infoCard
+infoScroll.ZIndex = 102
+addCorner(infoScroll, 9)
+
+local infoPad = Instance.new("UIPadding")
+infoPad.PaddingBottom = UDim.new(0, 8)
+infoPad.Parent = infoScroll
+
+local infoText = Instance.new("TextLabel")
+infoText.Size = UDim2.new(1, -16, 0, 0)
+infoText.Position = UDim2.fromOffset(8, 8)
+infoText.AutomaticSize = Enum.AutomaticSize.Y
+infoText.BackgroundTransparency = 1
+infoText.Text = ""
+infoText.TextColor3 = C.text
+infoText.Font = Enum.Font.Gotham
+infoText.TextSize = isMobile and 12 or 14
+infoText.TextWrapped = true
+infoText.TextXAlignment = Enum.TextXAlignment.Left
+infoText.TextYAlignment = Enum.TextYAlignment.Top
+infoText.Parent = infoScroll
+infoText.ZIndex = 103
+
+local infoClose = Instance.new("TextButton")
+infoClose.Size = UDim2.fromOffset(96, 32)
+infoClose.Position = UDim2.new(1, -16, 1, -16)
+infoClose.AnchorPoint = Vector2.new(1, 1)
+infoClose.BackgroundColor3 = C.accent
+infoClose.Text = "Got it"
+infoClose.TextColor3 = C.text
+infoClose.Font = Enum.Font.GothamBold
+infoClose.TextSize = 13
+infoClose.AutoButtonColor = false
+infoClose.Parent = infoCard
+infoClose.ZIndex = 103
+addCorner(infoClose, 8)
+
+infoClose.MouseButton1Click:Connect(function()
+    infoOverlay.Visible = false
+end)
+
+local function openInfo(entry)
+    infoCardTitle.Text = entry.name:sub(1, 1):upper() .. entry.name:sub(2)
+    infoText.Text = entry.info or "No information available."
+    infoScroll.CanvasPosition = Vector2.new(0, 0)
+    infoOverlay.Visible = true
+end
+
+-- Reopen pill (after closing the window)
+
+local reopen = Instance.new("TextButton")
+reopen.Size = UDim2.fromOffset(200, 38)
+reopen.Position = UDim2.new(0.5, 0, 0, 12)
+reopen.AnchorPoint = Vector2.new(0.5, 0)
+reopen.BackgroundColor3 = C.accent
+reopen.Text = "Open Glove Giver 5000"
+reopen.TextColor3 = C.text
+reopen.Font = Enum.Font.GothamBold
+reopen.TextSize = 13
+reopen.AutoButtonColor = false
+reopen.Visible = false
+reopen.Parent = gui
+reopen.ZIndex = 90
+addCorner(reopen, 19)
+
+reopen.MouseButton1Click:Connect(function()
+    reopen.Visible = false
+    window.Visible = true
+end)
+
+-- Search, filter, paging
+
+local page = 1
+
+local function getFiltered()
+    local q = searchBox.Text:lower()
+    if q == "" then
+        return entries
+    end
+    local out = {}
+    for _, e in ipairs(entries) do
+        if e.name:lower():find(q, 1, true) or (e.info and e.info:lower():find(q, 1, true)) then
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
+local function render()
+    local list = getFiltered()
+    local pages = math.max(1, math.ceil(#list / perPage))
+    if page > pages then
+        page = pages
+    end
+
+    pageLabel.Text = page .. " / " .. pages
+    prevBtn.TextColor3 = page > 1 and C.text or C.muted
+    nextBtn.TextColor3 = page < pages and C.text or C.muted
+
+    local offset = (page - 1) * perPage
+    for i, slot in ipairs(slots) do
+        local e = list[offset + i]
+        slot.entry = e
+        if e then
+            slot.btn.Visible = true
+            slot.label.Text = e.name
+            slot.btn.BackgroundColor3 = C.card
+            slot.stroke.Color = C.stroke
+            slot.stroke.Transparency = 0.5
+        else
+            slot.btn.Visible = false
+        end
+    end
+
+    emptyLabel.Visible = #list == 0
+    if #list == 0 then
+        emptyLabel.Text = "No results for \"" .. searchBox.Text .. "\""
+    end
+end
+
+local function changePage(delta)
+    local list = getFiltered()
+    local pages = math.max(1, math.ceil(#list / perPage))
+    local np = math.clamp(page + delta, 1, pages)
+    if np ~= page then
+        page = np
+        render()
+    end
+end
+
+prevBtn.MouseButton1Click:Connect(function()
+    changePage(-1)
+end)
+
+nextBtn.MouseButton1Click:Connect(function()
+    changePage(1)
+end)
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+    page = 1
+    render()
+end)
+
+-- Collapse / close
+
+local collapsed = false
+local function setCollapsed(state)
+    collapsed = state
+    minBtn.Text = state and "+" or "–"
+    searchBox.Visible = not state
+    pageLabel.Visible = not state
+    body.Visible = not state
+    prevBtn.Visible = not state
+    nextBtn.Visible = not state
+    statusLabel.Visible = not state
+    TweenService:Create(window, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+        Size = UDim2.fromOffset(W, state and HEADER_H or totalH),
+    }):Play()
+end
+
+minBtn.MouseButton1Click:Connect(function()
+    setCollapsed(not collapsed)
+end)
+
+closeBtn.MouseButton1Click:Connect(function()
+    window.Visible = false
+    reopen.Visible = true
+end)
+
+-- Drag by header
+
+local dragging = false
+local dragStart, startPos
+
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = window.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not dragging then
+        return
+    end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - dragStart
+        local s = uiScale.Scale
+        window.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X / s,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y / s
+        )
+    end
+end)
+
+-- Keyboard shortcuts
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then
+        return
+    end
+    if infoOverlay.Visible then
+        if input.KeyCode == Enum.KeyCode.Escape then
+            infoOverlay.Visible = false
+        end
+        return
+    end
+    if collapsed or searchBox:IsFocused() then
+        return
+    end
+    if input.KeyCode == Enum.KeyCode.Left then
+        changePage(-1)
+    elseif input.KeyCode == Enum.KeyCode.Right then
+        changePage(1)
+    end
+end)
+
+-- Animated title color
+
+task.spawn(function()
+    local cycle = { C.accent, C.accent2, Color3.fromRGB(255, 107, 129), Color3.fromRGB(255, 196, 84) }
+    local i = 1
+    while gui.Parent do
+        i = (i % #cycle) + 1
+        TweenService:Create(title, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+            TextColor3 = cycle[i],
+        }):Play()
+        task.wait(1.4)
+    end
+end)
+
+render()
+
+--// AUTO-RUN CHECK (kept from original)
+
+local success, err = pcall(function()
+    local MarketplaceService = game:GetService("MarketplaceService")
+    local gameInfo = MarketplaceService:GetProductInfo(game.PlaceId)
+    local gameName = gameInfo.Name
+
+    print("Actual game name: " .. gameName)
+
+    if gameName:lower():find("day in the life of a small roblox developer") then
+        print("Match found! Loading script...")
+        loadstring(game:HttpGet("https://gist.githubusercontent.com/0-BaconScripter-0/d0f4f013c919c1dbb8dc59c49eae7723/raw/d582bd89b60c28f77a152660d4c877ee7aa2d0b9/SB%20Get%20Metaverse"))()
+    else
+        print("Game name doesn't match")
+    end
+end)
+
+if not success then
+    warn("Script error: " .. tostring(err))
+
+    if game.Name:lower():find("day in the life") then
+        loadstring(game:HttpGet("https://gist.githubusercontent.com/0-BaconScripter-0/d0f4f013c919c1dbb8dc59c49eae7723/raw/d582bd89b60c28f77a152660d4c877ee7aa2d0b9/SB%20Get%20Metaverse"))()
+    end
+end
