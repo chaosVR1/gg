@@ -1196,6 +1196,11 @@ local badgesEntries = {
     { name = "badge hub again", info = "This badge hub has some gloves to offer what isnt in this hub like: Jet, Phase, Glitch, Materialize, Siphon, Hammer, Rattlebones, Kinetic, Suction and Glovel", run = url("https://rawscripts.net/raw/OG-LOBBY!-Slap-Battles-Ultimate-badge-hub-by-nexer-SB-23960") },
 }
 
+--// every glove entry moved onto the badges board
+for _, entry in ipairs(glovesEntries) do
+    badgesEntries[#badgesEntries + 1] = entry
+end
+
 --// LAYOUT CONSTANTS
 
 local W = isMobile and 372 or 690
@@ -1211,9 +1216,6 @@ local COLS = isMobile and 2 or 3
 local ROWS = 4
 local GAP = isMobile and 8 or 10
 local ITEM_H = isMobile and 42 or 46
-local itemW = math.floor((CONTENT_W - GAP * (COLS - 1)) / COLS)
-local gridH = ROWS * ITEM_H + (ROWS - 1) * GAP
-local perPage = COLS * ROWS
 local SEARCH_H = isMobile and 32 or 36
 local PAGER_H = 32
 local MIN_SCALE, MAX_SCALE = 0.55, 1.6
@@ -1336,7 +1338,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -(PAD + 44 + 150), 0, 14),
     Position = UDim2.fromOffset(PAD + 44, isMobile and 27 or 31),
     BackgroundTransparency = 1,
-    Text = "v3.5  ·  MONO  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges  ·  drag ◢ to rescale",
+    Text = "v3.6  ·  MONO  ·  " .. #badgesEntries .. " badges+gloves  ·  drag ◢ to rescale",
     TextColor3 = C.muted,
     Font = Enum.Font.Gotham,
     TextSize = isMobile and 8 or 10,
@@ -1548,7 +1550,7 @@ end
 --// TABS
 
 local TABS = {
-    { id = "gloves", label = "Gloves" },
+    { id = "exploits", label = "Exploits" },
     { id = "badges", label = "Badges" },
     { id = "farm", label = "Auto Farm" },
     { id = "addons", label = "Addons" },
@@ -1559,7 +1561,7 @@ local tabStrokes = {}
 local tabIndicators = {}
 local contentFrames = {}
 local listTabs = {}
-local activeTab = "gloves"
+local activeTab = "exploits"
 local selectTab
 
 for i, tab in ipairs(TABS) do
@@ -1614,8 +1616,13 @@ end
 
 --// LIST TAB
 
-local function createListTab(parent, list, placeholder)
+local function createListTab(parent, list, placeholder, columns)
     local state = { page = 1 }
+    local cols = columns or COLS
+    local rows = 4
+    local cellW = math.floor((CONTENT_W - GAP * (cols - 1)) / cols)
+    local bodyH = rows * ITEM_H + (rows - 1) * GAP
+    local pageSize = cols * rows
 
     local search = mk("TextBox", {
         Size = UDim2.fromOffset(CONTENT_W - 78, SEARCH_H),
@@ -1649,7 +1656,7 @@ local function createListTab(parent, list, placeholder)
 
     local body = mk("Frame", {
         Name = "Body",
-        Size = UDim2.fromOffset(CONTENT_W, gridH),
+        Size = UDim2.fromOffset(CONTENT_W, bodyH),
         Position = UDim2.fromOffset(0, SEARCH_H + 10),
         BackgroundTransparency = 1,
     }, parent)
@@ -1667,13 +1674,13 @@ local function createListTab(parent, list, placeholder)
     }, body)
 
     local slots = {}
-    for i = 1, perPage do
-        local col = (i - 1) % COLS
-        local row = math.floor((i - 1) / COLS)
+    for i = 1, pageSize do
+        local col = (i - 1) % cols
+        local row = math.floor((i - 1) / cols)
 
         local btn = mk("TextButton", {
-            Size = UDim2.fromOffset(itemW, ITEM_H),
-            Position = UDim2.fromOffset(col * (itemW + GAP), row * (ITEM_H + GAP)),
+            Size = UDim2.fromOffset(cellW, ITEM_H),
+            Position = UDim2.fromOffset(col * (cellW + GAP), row * (ITEM_H + GAP)),
             BackgroundColor3 = C.card,
             BorderSizePixel = 0,
             Text = "",
@@ -1756,7 +1763,7 @@ local function createListTab(parent, list, placeholder)
         slots[i] = slot
     end
 
-    local pagerY = SEARCH_H + 10 + gridH + 10
+    local pagerY = SEARCH_H + 10 + bodyH + 10
 
     local function pagerButton(text, x)
         local b = mk("TextButton", {
@@ -1806,7 +1813,7 @@ local function createListTab(parent, list, placeholder)
 
     local function render()
         local items = getFiltered()
-        local pages = math.max(1, math.ceil(#items / perPage))
+        local pages = math.max(1, math.ceil(#items / pageSize))
         if state.page > pages then
             state.page = pages
         end
@@ -1816,7 +1823,7 @@ local function createListTab(parent, list, placeholder)
         nextBtn.TextColor3 = state.page < pages and C.text or C.dim
         countLabel.Text = #items .. (isMobile and " found" or (#items == 1 and " result" or " results"))
 
-        local offset = (state.page - 1) * perPage
+        local offset = (state.page - 1) * pageSize
         for i, slot in ipairs(slots) do
             local e = items[offset + i]
             slot.entry = e
@@ -1839,7 +1846,7 @@ local function createListTab(parent, list, placeholder)
 
     local function changePage(delta)
         local items = getFiltered()
-        local pages = math.max(1, math.ceil(#items / perPage))
+        local pages = math.max(1, math.ceil(#items / pageSize))
         local np = math.clamp(state.page + delta, 1, pages)
         if np ~= state.page then
             state.page = np
@@ -1858,8 +1865,7 @@ local function createListTab(parent, list, placeholder)
     return { render = render, changePage = changePage }
 end
 
-listTabs.gloves = createListTab(contentFrames.gloves, glovesEntries, "Search gloves...")
-listTabs.badges = createListTab(contentFrames.badges, badgesEntries, "Search badges...")
+listTabs.badges = createListTab(contentFrames.badges, badgesEntries, "Search badges & gloves...", isMobile and 2 or 4)
 
 --// TOGGLE CARD
 
@@ -1947,6 +1953,11 @@ local function createToggleCard(parent, y, titleText, descText, defaultOn, onCha
         end
     end)
 
+    state.set = function(value, silent)
+        state.on = value and true or false
+        paint(not silent)
+    end
+
     return state
 end
 
@@ -1985,15 +1996,15 @@ local updateFarmLabel
 local slapToggle = createToggleCard(
     farmFrame,
     0,
-    "Slap Farm — per-glove hit remote",
-    "Separate toggle for slap farming. Equips your glove if needed, reads leaderstats.Glove, resolves that glove's real hit remote (Boxer/Default/Extended b, Dual/All GeneralHit, SnowHit, KSHit, ...), and fires it at nearby valid players' HumanoidRootPart plus Null's Imp. Boxer's 2025 hit debounce still caps real server-side slaps; the toggle counts fired hits. Flip off to stop instantly.",
+    "Slap Aura — per-glove hit remote",
+    "Separate toggle for slap farming. Equips your glove, checks you are out of the lobby, activates the tool, waits 0.04s, then fires the glove's real hit remote at valid targets within 15.5 studs (Boxer/Default/Extended b, Dual/All GeneralHit, SnowHit, KSHit, ...). Boxer's 2025 debounce still caps server-side slaps. Flip off to stop instantly.",
     cfg.slapFarm,
     function(on)
         cfg.slapFarm = on
         if updateFarmLabel then
             updateFarmLabel()
         end
-        setStatus(on and "Slap Farm: ON" or "Slap Farm: OFF", on and C.success or C.muted)
+        setStatus(on and "Slap Aura: ON" or "Slap Aura: OFF", on and C.success or C.muted)
     end
 )
 
@@ -2037,7 +2048,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -24, 1, -16),
     Position = UDim2.fromOffset(12, 8),
     BackgroundTransparency = 1,
-    Text = "Slap Farm: own toggle, 20 cycles per second (0.05s). Reads the equipped glove from leaderstats.Glove (tool name fallback) and equips a backpack tool if none is held. Looks up the glove's real hit remote (Boxer/Default/Extended -> b, Dual/All -> GeneralHit, Snow -> SnowHit, Killstreak -> KSHit, ... then <Glove>Hit, then b/GeneralHit) and fires it at the nearest valid players' HumanoidRootPart (InLobby, Ragdolled and UnoReverseCard targets skipped; Null's Imp.Body and NPCs as fallback), up to 8 targets inside 60 studs. Boxer is not a shortcut: its 2025 hit debounce limits how many slaps the server will actually count. Auto Collect Slapples: no auto-arena code at all — nothing touches Lobby.Teleport1 and it never moves you. It just locates workspace.Arena.island5.Slapples and fires touch begin + end from your HumanoidRootPart into each slapple's Glove part every 0.5s, so enter the arena yourself.",
+    Text = "Slap Aura: own toggle, 5 cycles per second (0.2s). Reads the equipped glove from leaderstats.Glove (tool name fallback) and equips a backpack tool if none is held. Refuses to fire while your character is InLobby. Each cycle looks up the glove's real hit remote (Boxer/Default/Extended -> b, Dual/All -> GeneralHit, Snow -> SnowHit, Killstreak -> KSHit, ... then <Glove>Hit, then b/GeneralHit), calls tool:Activate(), waits 0.04s, then fires hit:FireServer(part) at up to 4 valid targets inside 15.5 studs (InLobby, Ragdolled and UnoReverseCard targets skipped; Null's Imp.Body and NPCs as fallback). Server hit debounce still limits real slaps. Auto Collect Slapples: no auto-arena code at all — nothing touches Lobby.Teleport1 and it never moves you. It just locates workspace.Arena.island5.Slapples and fires touch begin + end from your HumanoidRootPart into each slapple's Glove part every 0.5s, so enter the arena yourself.",
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
@@ -2054,7 +2065,7 @@ end
 
 updateFarmLabel = function()
     farmLabel.Text = string.format(
-        "Slaps %s  ·  Farm %s [%s] (%d sent)  ·  Slapples %d  ·  Folder %s",
+        "Slaps %s  ·  Aura %s [%s] (%d sent)  ·  Slapples %d  ·  Folder %s",
         currentSlaps(),
         slapToggle.on and "ON" or "OFF",
         slapMode,
@@ -2065,11 +2076,49 @@ updateFarmLabel = function()
 end
 updateFarmLabel()
 
---// SLAP FARM (per-glove hit remote)
+--// EXPLOITS TAB
 
-local SLAP_TICK = 0.05
-local SLAP_MAX_TARGETS = 8
-local SLAP_REACH = 60
+local exploitsEntries = {
+    { name = "slap aura (built-in)", info = "Turns on the built-in Slap Aura in Auto Farm. Uses the equipped glove's real hit remote, activates the tool, and hits valid targets within 15.5 studs. Does nothing while you are in the lobby.", run = function()
+        slapToggle.set(true)
+        cfg.slapFarm = true
+        updateFarmLabel()
+        setStatus("Slap Aura: ON — Auto Farm tab", C.success)
+        return "Slap Aura enabled"
+    end },
+    { name = "auto slapples (built-in)", info = "Turns on the built-in Auto Collect Slapples loop in Auto Farm. Fires touch begin/end at every slapple Glove part under Arena.island5.Slapples; enter the arena yourself.", run = function()
+        slappleToggle.set(true)
+        cfg.autoSlapple = true
+        updateFarmLabel()
+        setStatus("Auto Collect Slapples: ON", C.success)
+        return "Auto Collect Slapples enabled"
+    end },
+    { name = "load infinite yield", info = "Downloads and loads Infinite Yield from the EdgeIY master source, same as the Auto-load toggle in Addons.", run = function()
+        loadInfiniteYield()
+        return "Infinite Yield load attempted"
+    end },
+    { name = "rejoin server", info = "Teleports you back into the same server with TeleportService:Teleport(game.PlaceId, LocalPlayer).", run = function()
+        TeleportService:Teleport(game.PlaceId, LocalPlayer)
+        return "Rejoining server..."
+    end },
+    { name = "copy job id", info = "Copies the current server's JobId to your clipboard.", run = function()
+        setclipboard(game.JobId)
+        return "Copied JobId to clipboard"
+    end },
+    { name = "copy place id", info = "Copies the current game's PlaceId to your clipboard.", run = function()
+        setclipboard(tostring(game.PlaceId))
+        return "Copied PlaceId to clipboard"
+    end },
+}
+
+listTabs.exploits = createListTab(contentFrames.exploits, exploitsEntries, "Search exploits...", isMobile and 1 or 2)
+
+--// SLAP AURA (per-glove hit remote, activated swing)
+
+local SLAP_TICK = 0.2
+local SLAP_MAX_TARGETS = 4
+local SLAP_REACH = 15.5
+local SLAP_ACTIVATE_WAIT = 0.04
 
 local GLOVE_HIT_REMOTES = {
     boxer = "b",
@@ -2208,6 +2257,12 @@ local function resolveHitRemote(gloveName)
             return remote, name
         end
     end
+    -- last resort, same order the public safe auras scan: a RemoteEvent with "Hit" or named b
+    for _, child in ipairs(ReplicatedStorage:GetChildren()) do
+        if child:IsA("RemoteEvent") and (child.Name == "b" or child.Name:find("Hit")) then
+            return child, child.Name
+        end
+    end
     return nil, nil
 end
 
@@ -2266,7 +2321,14 @@ local function fireSlapTick()
     if not char then
         return 0, "no character"
     end
-    ensureGloveEquipped(char)
+    local inLobbyFlag = char:FindFirstChild("InLobby")
+    if inLobbyFlag and inLobbyFlag:IsA("BoolValue") and inLobbyFlag.Value then
+        return 0, "in lobby"
+    end
+    local tool = ensureGloveEquipped(char)
+    if not tool then
+        return 0, "no glove equipped"
+    end
     local gloveName = equippedGloveName(char)
     local key = tostring(gloveName or ""):lower()
     local hit, hitName = resolveHitRemote(gloveName)
@@ -2275,22 +2337,34 @@ local function fireSlapTick()
     end
     local origin = char:FindFirstChild("HumanoidRootPart")
     local originPos = origin and origin.Position
-    local extra = GLOVE_HIT_EXTRA_ARGS[key]
-    local fired = 0
+    local targets = {}
     for _, target in ipairs(collectSlapTargets(originPos)) do
-        if fired >= SLAP_MAX_TARGETS then
+        if #targets >= SLAP_MAX_TARGETS then
             break
         end
         if target.dist <= SLAP_REACH then
-            pcall(function()
-                if extra then
-                    hit:FireServer(target.part, table.unpack(extra))
-                else
-                    hit:FireServer(target.part)
-                end
-            end)
-            fired += 1
+            targets[#targets + 1] = target
         end
+    end
+    if #targets == 0 then
+        return 0, tostring(hitName) .. "/" .. tostring(gloveName or "?") .. " (no target)"
+    end
+    -- public safe auras activate the glove first, wait a tick, then fire the hit remote
+    pcall(function()
+        tool:Activate()
+    end)
+    task.wait(SLAP_ACTIVATE_WAIT)
+    local extra = GLOVE_HIT_EXTRA_ARGS[key]
+    local fired = 0
+    for _, target in ipairs(targets) do
+        pcall(function()
+            if extra then
+                hit:FireServer(target.part, table.unpack(extra))
+            else
+                hit:FireServer(target.part)
+            end
+        end)
+        fired += 1
     end
     return fired, tostring(hitName) .. "/" .. tostring(gloveName or "?")
 end
@@ -2689,7 +2763,7 @@ track(UserInputService.InputBegan:Connect(function(input, processed)
 
     local k = input.KeyCode
     if k == Enum.KeyCode.One then
-        selectTab("gloves")
+        selectTab("exploits")
     elseif k == Enum.KeyCode.Two then
         selectTab("badges")
     elseif k == Enum.KeyCode.Three then
@@ -2709,7 +2783,7 @@ track(UserInputService.InputBegan:Connect(function(input, processed)
     end
 end))
 
-selectTab("gloves")
+selectTab("exploits")
 
 env.GG5000Cleanup = function()
     alive = false
