@@ -6,9 +6,9 @@ local LocalPlayer = Players.LocalPlayer
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local C = {
-    panel = Color3.fromRGB(23, 25, 36),
-    card = Color3.fromRGB(33, 36, 52),
-    cardHover = Color3.fromRGB(45, 49, 72),
+    panel = Color3.fromRGB(20, 22, 32),
+    card = Color3.fromRGB(32, 35, 51),
+    cardHover = Color3.fromRGB(44, 48, 71),
     stroke = Color3.fromRGB(58, 62, 88),
     text = Color3.fromRGB(240, 242, 250),
     muted = Color3.fromRGB(140, 146, 170),
@@ -34,6 +34,27 @@ local function addStroke(inst, color, thickness, transparency)
     s.Parent = inst
     return s
 end
+
+--// PERSISTENT CONFIG + CLEANUP OF OLD RUNS
+
+local env = (type(getgenv) == "function" and getgenv()) or _G
+if type(env.GG5000Cleanup) == "function" then
+    pcall(env.GG5000Cleanup)
+end
+
+local cfg = env.GG5000Config
+if type(cfg) ~= "table" then
+    cfg = {}
+end
+if cfg.autoIY == nil then
+    cfg.autoIY = true
+end
+if cfg.autoSlapple == nil then
+    cfg.autoSlapple = true
+end
+env.GG5000Config = cfg
+
+local alive = true
 
 --// ACTIONS
 
@@ -192,7 +213,9 @@ local function runCamera()
     end
 end
 
-local entries = {
+--// GLOVES TAB ENTRIES
+
+local glovesEntries = {
     {
         name = "get eggler",
         info = "for eggler after u executed the script u get all of the eggs after that rejoin and after rejoining u need to collect the quest easter egg hunter from the hitman after u do that behind hitman theres a room go there and press the egg what has a dog face",
@@ -207,14 +230,6 @@ local entries = {
         name = "get doorkeeper",
         info = "get doorkeeper with only 1 click too! (you also get teleported)",
         run = url("https://pastefy.app/zbj5RgPl/raw"),
-    },
-    {
-        name = "copy script",
-        info = "it copies that gui inside of your clipboard",
-        run = function()
-            setclipboard([[loadstring(game:HttpGet("https://raw.githubusercontent.com/thiccnegative123/slap-battles/refs/heads/main/my%20badge%20giver%20REAL"))()]])
-            return "Copied badge giver script to clipboard"
-        end,
     },
     {
         name = "get recall",
@@ -341,16 +356,6 @@ local entries = {
         run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/car_keys_race.lua"),
     },
     {
-        name = "another badge hub!",
-        info = "this badge hub has some gloves to offer what isnt in this hub like: Iceskate, Lamp, Lag, Frostbite, Bind, Untiteled tag glove, Boxer, Fan, Hunter, Counter, Elude and Admin",
-        run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/BadgesHub", true),
-    },
-    {
-        name = "badge hub again",
-        info = "This badge hub has some gloves to offer what isnt in this hub like: Jet, Phase, Glitch, Materialize, Siphon, Hammer, Rattlebones, Kinetic, Suction and Glovel",
-        run = url("https://rawscripts.net/raw/OG-LOBBY!-Slap-Battles-Ultimate-badge-hub-by-nexer-SB-23960"),
-    },
-    {
         name = "get all of the slap gloves",
         info = "you need 12.75k slaps to unlock every slap glove",
         run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/SFs/netzachtheme"),
@@ -385,14 +390,53 @@ local entries = {
         info = "you need to be in the rob bossfight room then execute it",
         run = url("https://raw.githubusercontent.com/Giangplay/Slap_Battles/main/Slap_Battles.lua"),
     },
+}
+
+--// BADGES TAB ENTRIES
+
+local badgesEntries = {
     {
-        name = "infinite yield",
-        info = "admin script",
-        run = url("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"),
+        name = "copy badge giver script",
+        info = "it copies that gui inside of your clipboard",
+        run = function()
+            setclipboard([[loadstring(game:HttpGet("https://raw.githubusercontent.com/thiccnegative123/slap-battles/refs/heads/main/my%20badge%20giver%20REAL"))()]])
+            return "Copied badge giver script to clipboard"
+        end,
+    },
+    {
+        name = "another badge hub!",
+        info = "this badge hub has some gloves to offer what isnt in this hub like: Iceskate, Lamp, Lag, Frostbite, Bind, Untiteled tag glove, Boxer, Fan, Hunter, Counter, Elude and Admin",
+        run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/BadgesHub", true),
+    },
+    {
+        name = "badge hub again",
+        info = "This badge hub has some gloves to offer what isnt in this hub like: Jet, Phase, Glitch, Materialize, Siphon, Hammer, Rattlebones, Kinetic, Suction and Glovel",
+        run = url("https://rawscripts.net/raw/OG-LOBBY!-Slap-Battles-Ultimate-badge-hub-by-nexer-SB-23960"),
     },
 }
 
---// GUI
+--// LAYOUT CONSTANTS
+
+local W = isMobile and 360 or 660
+local H = isMobile and 560 or 480
+local HEADER_H = isMobile and 50 or 56
+local PAD = isMobile and 12 or 14
+local SIDEBAR_W = 132
+local CONTENT_X = isMobile and PAD or (PAD + SIDEBAR_W + 12)
+local CONTENT_W = W - CONTENT_X - PAD
+local CONTENT_Y = isMobile and (HEADER_H + 42) or (HEADER_H + 8)
+local CONTENT_H = H - CONTENT_Y - 34
+local COLS = isMobile and 2 or 3
+local ROWS = 4
+local GAP = isMobile and 8 or 10
+local ITEM_H = isMobile and 42 or 44
+local itemW = math.floor((CONTENT_W - GAP * (COLS - 1)) / COLS)
+local gridH = ROWS * ITEM_H + (ROWS - 1) * GAP
+local perPage = COLS * ROWS
+local SEARCH_H = isMobile and 32 or 34
+local PAGER_H = 30
+
+--// GUI ROOT
 
 local gui = Instance.new("ScreenGui")
 gui.Name = "GloveGiver5000"
@@ -401,28 +445,9 @@ gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.DisplayOrder = 50
 gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
 
-local W = isMobile and 340 or 580
-local PAD = isMobile and 12 or 14
-local COLS = isMobile and 2 or 3
-local ROWS = 3
-local GAP = isMobile and 8 or 10
-local ITEM_H = isMobile and 44 or 46
-local HEADER_H = isMobile and 50 or 54
-local SEARCH_H = 34
-local FOOTER_H = 34
-local NAV_W = isMobile and 70 or 78
-
-local perPage = COLS * ROWS
-local itemW = math.floor((W - PAD * 2 - GAP * (COLS - 1)) / COLS)
-local bodyH = ROWS * ITEM_H + (ROWS - 1) * GAP
-local searchY = HEADER_H + 2
-local bodyY = searchY + SEARCH_H + 8
-local footerY = bodyY + bodyH + 8
-local totalH = footerY + FOOTER_H + 10
-
 local window = Instance.new("Frame")
 window.Name = "Window"
-window.Size = UDim2.fromOffset(W, totalH)
+window.Size = UDim2.fromOffset(W, H)
 window.Position = UDim2.fromScale(0.5, 0.5)
 window.AnchorPoint = Vector2.new(0.5, 0.5)
 window.BackgroundColor3 = C.panel
@@ -441,12 +466,12 @@ local function fitScale()
         return
     end
     local vp = cam.ViewportSize
-    local s = math.min(1, (vp.X - 12) / W, (vp.Y - 12) / totalH)
+    local s = math.min(1, (vp.X - 12) / W, (vp.Y - 12) / H)
     uiScale.Scale = math.clamp(s, 0.55, 1)
 end
 fitScale()
 
--- Header (drag zone)
+--// HEADER + CONTROLS
 
 local header = Instance.new("Frame")
 header.Name = "Header"
@@ -491,7 +516,7 @@ local subtitle = Instance.new("TextLabel")
 subtitle.Size = UDim2.new(1, -(PAD + 42 + 76), 0, 14)
 subtitle.Position = UDim2.fromOffset(PAD + 42, isMobile and 27 or 29)
 subtitle.BackgroundTransparency = 1
-subtitle.Text = "GUI made by HAXAREBEST2  ·  " .. #entries .. " scripts"
+subtitle.Text = "GUI made by HAXAREBEST2  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badge scripts"
 subtitle.TextColor3 = C.muted
 subtitle.Font = Enum.Font.Gotham
 subtitle.TextSize = isMobile and 10 or 11
@@ -499,8 +524,6 @@ subtitle.TextXAlignment = Enum.TextXAlignment.Left
 subtitle.TextTruncate = Enum.TextTruncate.AtEnd
 subtitle.Parent = header
 subtitle.ZIndex = 2
-
--- Window controls (siblings of header so dragging never eats their clicks)
 
 local controls = Instance.new("Frame")
 controls.Size = UDim2.fromOffset(60, 28)
@@ -529,184 +552,18 @@ end
 local minBtn = controlButton("–", 0)
 local closeBtn = controlButton("×", 32)
 
--- Search + page indicator
-
-local searchBox = Instance.new("TextBox")
-searchBox.Size = UDim2.fromOffset(W - PAD * 2 - 74, SEARCH_H)
-searchBox.Position = UDim2.fromOffset(PAD, searchY)
-searchBox.BackgroundColor3 = C.card
-searchBox.BorderSizePixel = 0
-searchBox.Text = ""
-searchBox.PlaceholderText = "Search gloves, badges, scripts..."
-searchBox.PlaceholderColor3 = C.muted
-searchBox.TextColor3 = C.text
-searchBox.TextSize = isMobile and 12 or 14
-searchBox.Font = Enum.Font.Gotham
-searchBox.TextXAlignment = Enum.TextXAlignment.Left
-searchBox.ClearTextOnFocus = false
-searchBox.Parent = window
-addCorner(searchBox, 8)
-addStroke(searchBox, C.stroke, 1, 0.4)
-
-local searchPad = Instance.new("UIPadding")
-searchPad.PaddingLeft = UDim.new(0, 10)
-searchPad.PaddingRight = UDim.new(0, 10)
-searchPad.Parent = searchBox
-
-local pageLabel = Instance.new("TextLabel")
-pageLabel.Size = UDim2.fromOffset(64, SEARCH_H)
-pageLabel.Position = UDim2.fromOffset(W - PAD - 64, searchY)
-pageLabel.BackgroundColor3 = C.card
-pageLabel.TextColor3 = C.muted
-pageLabel.Font = Enum.Font.GothamMedium
-pageLabel.TextSize = isMobile and 12 or 13
-pageLabel.Text = "1 / 1"
-pageLabel.Parent = window
-addCorner(pageLabel, 8)
-addStroke(pageLabel, C.stroke, 1, 0.5)
-
--- Body grid
-
-local body = Instance.new("Frame")
-body.Name = "Body"
-body.Size = UDim2.fromOffset(W - PAD * 2, bodyH)
-body.Position = UDim2.fromOffset(PAD, bodyY)
-body.BackgroundTransparency = 1
-body.Parent = window
-
-local emptyLabel = Instance.new("TextLabel")
-emptyLabel.Size = UDim2.fromScale(1, 1)
-emptyLabel.BackgroundTransparency = 1
-emptyLabel.Text = ""
-emptyLabel.TextColor3 = C.muted
-emptyLabel.Font = Enum.Font.Gotham
-emptyLabel.TextSize = isMobile and 12 or 14
-emptyLabel.TextWrapped = true
-emptyLabel.Visible = false
-emptyLabel.Parent = body
-emptyLabel.ZIndex = 2
-
-local slots = {}
-for i = 1, perPage do
-    local col = (i - 1) % COLS
-    local row = math.floor((i - 1) / COLS)
-
-    local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromOffset(itemW, ITEM_H)
-    btn.Position = UDim2.fromOffset(col * (itemW + GAP), row * (ITEM_H + GAP))
-    btn.BackgroundColor3 = C.card
-    btn.BorderSizePixel = 0
-    btn.Text = ""
-    btn.AutoButtonColor = false
-    btn.Parent = body
-    addCorner(btn, 9)
-    local st = addStroke(btn, C.stroke, 1, 0.5)
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -34, 1, 0)
-    label.Position = UDim2.fromOffset(10, 0)
-    label.BackgroundTransparency = 1
-    label.Text = ""
-    label.TextColor3 = C.text
-    label.Font = Enum.Font.GothamMedium
-    label.TextSize = isMobile and 12 or 13
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.TextYAlignment = Enum.TextYAlignment.Center
-    label.TextTruncate = Enum.TextTruncate.AtEnd
-    label.Parent = btn
-    label.ZIndex = 2
-
-    local infoBtn = Instance.new("TextButton")
-    infoBtn.Size = UDim2.fromOffset(20, 20)
-    infoBtn.Position = UDim2.new(1, -26, 0.5, -10)
-    infoBtn.BackgroundColor3 = C.stroke
-    infoBtn.Text = "i"
-    infoBtn.TextColor3 = C.muted
-    infoBtn.Font = Enum.Font.GothamBold
-    infoBtn.TextSize = 13
-    infoBtn.AutoButtonColor = false
-    infoBtn.Parent = btn
-    infoBtn.ZIndex = 3
-    addCorner(infoBtn, 6)
-
-    local slot = { btn = btn, label = label, info = infoBtn, stroke = st, entry = nil }
-
-    btn.MouseEnter:Connect(function()
-        if not slot.entry then
-            return
-        end
-        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = C.cardHover }):Play()
-        st.Color = C.accent
-        st.Transparency = 0.1
-    end)
-
-    btn.MouseLeave:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = C.card }):Play()
-        st.Color = C.stroke
-        st.Transparency = 0.5
-    end)
-
-    infoBtn.MouseEnter:Connect(function()
-        TweenService:Create(infoBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.accent, TextColor3 = C.text }):Play()
-    end)
-
-    infoBtn.MouseLeave:Connect(function()
-        TweenService:Create(infoBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.stroke, TextColor3 = C.muted }):Play()
-    end)
-
-    btn.MouseButton1Click:Connect(function()
-        local e = slot.entry
-        if not e then
-            return
-        end
-        if e.run then
-            safeRun(e)
-        else
-            setStatus("No script linked for \"" .. e.name .. "\" yet", C.muted)
-        end
-    end)
-
-    infoBtn.MouseButton1Click:Connect(function()
-        local e = slot.entry
-        if e then
-            openInfo(e)
-        end
-    end)
-
-    slots[i] = slot
-end
-
--- Footer nav + status
-
-local function footerButton(text, x)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(NAV_W, FOOTER_H)
-    b.Position = UDim2.fromOffset(x, footerY)
-    b.BackgroundColor3 = C.card
-    b.BorderSizePixel = 0
-    b.Text = text
-    b.TextColor3 = C.text
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = isMobile and 12 or 13
-    b.AutoButtonColor = false
-    b.Parent = window
-    addCorner(b, 8)
-    addStroke(b, C.stroke, 1, 0.5)
-    return b
-end
-
-local prevBtn = footerButton("‹ Prev", PAD)
-local nextBtn = footerButton("Next ›", W - PAD - NAV_W)
+--// FOOTER STATUS
 
 local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.fromOffset(W - 2 * (PAD + NAV_W + 8), FOOTER_H)
-statusLabel.Position = UDim2.fromOffset(PAD + NAV_W + 8, footerY)
+statusLabel.Size = UDim2.fromOffset(W - PAD * 2, 22)
+statusLabel.Position = UDim2.fromOffset(PAD, H - 28)
 statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Ready  ·  " .. #entries .. " scripts"
+statusLabel.Text = "Ready"
 statusLabel.TextColor3 = C.muted
 statusLabel.Font = Enum.Font.Gotham
 statusLabel.TextSize = isMobile and 11 or 12
 statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+statusLabel.TextXAlignment = Enum.TextXAlignment.Center
 statusLabel.Parent = window
 
 local statusSeq = 0
@@ -717,7 +574,7 @@ local function setStatus(msg, color)
     statusLabel.TextColor3 = color or C.muted
     task.delay(6, function()
         if seq == statusSeq then
-            statusLabel.Text = "Ready  ·  " .. #entries .. " scripts"
+            statusLabel.Text = "Ready"
             statusLabel.TextColor3 = C.muted
         end
     end)
@@ -735,7 +592,7 @@ local function safeRun(entry)
     end
 end
 
--- Info modal
+--// INFO MODAL
 
 local infoOverlay = Instance.new("Frame")
 infoOverlay.Name = "InfoOverlay"
@@ -833,7 +690,614 @@ local function openInfo(entry)
     infoOverlay.Visible = true
 end
 
--- Reopen pill (after closing the window)
+--// TABS
+
+local TABS = {
+    { id = "gloves", label = "Gloves" },
+    { id = "badges", label = "Badges" },
+    { id = "farm", label = "Auto Farm" },
+    { id = "addons", label = "Addons" },
+}
+
+local tabButtons = {}
+local contentFrames = {}
+local listTabs = {}
+local activeTab = "gloves"
+local selectTab
+
+for i, tab in ipairs(TABS) do
+    local b = Instance.new("TextButton")
+    if isMobile then
+        local gap = 6
+        local bw = math.floor((W - PAD * 2 - gap * (#TABS - 1)) / #TABS)
+        b.Size = UDim2.fromOffset(bw, 34)
+        b.Position = UDim2.fromOffset(PAD + (i - 1) * (bw + gap), HEADER_H + 4)
+    else
+        b.Size = UDim2.fromOffset(SIDEBAR_W, 42)
+        b.Position = UDim2.fromOffset(PAD, CONTENT_Y + (i - 1) * 50)
+    end
+    b.BackgroundColor3 = C.card
+    b.BorderSizePixel = 0
+    b.Text = tab.label
+    b.Font = Enum.Font.GothamBold
+    b.TextSize = isMobile and 11 or 14
+    b.TextColor3 = C.muted
+    b.AutoButtonColor = false
+    b.Parent = window
+    addCorner(b, 10)
+    b.stroke = addStroke(b, C.stroke, 1, 0.6)
+    b.MouseButton1Click:Connect(function()
+        if selectTab then
+            selectTab(tab.id)
+        end
+    end)
+    tabButtons[tab.id] = b
+
+    local f = Instance.new("Frame")
+    f.Name = "Tab_" .. tab.id
+    f.Size = UDim2.fromOffset(CONTENT_W, CONTENT_H)
+    f.Position = UDim2.fromOffset(CONTENT_X, CONTENT_Y)
+    f.BackgroundTransparency = 1
+    f.Visible = false
+    f.Parent = window
+    contentFrames[tab.id] = f
+end
+
+--// GENERIC LIST TAB (search + grid + pager)
+
+local function createListTab(parent, list)
+    local state = { page = 1 }
+
+    local search = Instance.new("TextBox")
+    search.Size = UDim2.fromOffset(CONTENT_W - 74, SEARCH_H)
+    search.Position = UDim2.fromOffset(0, 0)
+    search.BackgroundColor3 = C.card
+    search.BorderSizePixel = 0
+    search.Text = ""
+    search.PlaceholderText = "Search..."
+    search.PlaceholderColor3 = C.muted
+    search.TextColor3 = C.text
+    search.TextSize = isMobile and 12 or 14
+    search.Font = Enum.Font.Gotham
+    search.TextXAlignment = Enum.TextXAlignment.Left
+    search.ClearTextOnFocus = false
+    search.Parent = parent
+    addCorner(search, 8)
+    addStroke(search, C.stroke, 1, 0.4)
+
+    local sp = Instance.new("UIPadding")
+    sp.PaddingLeft = UDim.new(0, 10)
+    sp.PaddingRight = UDim.new(0, 10)
+    sp.Parent = search
+
+    local pageLabel = Instance.new("TextLabel")
+    pageLabel.Size = UDim2.fromOffset(64, SEARCH_H)
+    pageLabel.Position = UDim2.fromOffset(CONTENT_W - 64, 0)
+    pageLabel.BackgroundColor3 = C.card
+    pageLabel.TextColor3 = C.muted
+    pageLabel.Font = Enum.Font.GothamMedium
+    pageLabel.TextSize = isMobile and 12 or 13
+    pageLabel.Text = "1 / 1"
+    pageLabel.Parent = parent
+    addCorner(pageLabel, 8)
+    addStroke(pageLabel, C.stroke, 1, 0.5)
+
+    local body = Instance.new("Frame")
+    body.Name = "Body"
+    body.Size = UDim2.fromOffset(CONTENT_W, gridH)
+    body.Position = UDim2.fromOffset(0, SEARCH_H + 8)
+    body.BackgroundTransparency = 1
+    body.Parent = parent
+
+    local emptyLabel = Instance.new("TextLabel")
+    emptyLabel.Size = UDim2.fromScale(1, 1)
+    emptyLabel.BackgroundTransparency = 1
+    emptyLabel.Text = ""
+    emptyLabel.TextColor3 = C.muted
+    emptyLabel.Font = Enum.Font.Gotham
+    emptyLabel.TextSize = isMobile and 12 or 14
+    emptyLabel.TextWrapped = true
+    emptyLabel.Visible = false
+    emptyLabel.Parent = body
+    emptyLabel.ZIndex = 2
+
+    local slots = {}
+    for i = 1, perPage do
+        local col = (i - 1) % COLS
+        local row = math.floor((i - 1) / COLS)
+
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.fromOffset(itemW, ITEM_H)
+        btn.Position = UDim2.fromOffset(col * (itemW + GAP), row * (ITEM_H + GAP))
+        btn.BackgroundColor3 = C.card
+        btn.BorderSizePixel = 0
+        btn.Text = ""
+        btn.AutoButtonColor = false
+        btn.Parent = body
+        addCorner(btn, 9)
+        local st = addStroke(btn, C.stroke, 1, 0.5)
+
+        local label = Instance.new("TextLabel")
+        label.Size = UDim2.new(1, -34, 1, 0)
+        label.Position = UDim2.fromOffset(10, 0)
+        label.BackgroundTransparency = 1
+        label.Text = ""
+        label.TextColor3 = C.text
+        label.Font = Enum.Font.GothamMedium
+        label.TextSize = isMobile and 12 or 13
+        label.TextXAlignment = Enum.TextXAlignment.Left
+        label.TextYAlignment = Enum.TextYAlignment.Center
+        label.TextTruncate = Enum.TextTruncate.AtEnd
+        label.Parent = btn
+        label.ZIndex = 2
+
+        local infoBtn = Instance.new("TextButton")
+        infoBtn.Size = UDim2.fromOffset(20, 20)
+        infoBtn.Position = UDim2.new(1, -26, 0.5, -10)
+        infoBtn.BackgroundColor3 = C.stroke
+        infoBtn.Text = "i"
+        infoBtn.TextColor3 = C.muted
+        infoBtn.Font = Enum.Font.GothamBold
+        infoBtn.TextSize = 13
+        infoBtn.AutoButtonColor = false
+        infoBtn.Parent = btn
+        infoBtn.ZIndex = 3
+        addCorner(infoBtn, 6)
+
+        local slot = { btn = btn, label = label, info = infoBtn, stroke = st, entry = nil }
+
+        btn.MouseEnter:Connect(function()
+            if not slot.entry then
+                return
+            end
+            TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = C.cardHover }):Play()
+            st.Color = C.accent
+            st.Transparency = 0.1
+        end)
+
+        btn.MouseLeave:Connect(function()
+            TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = C.card }):Play()
+            st.Color = C.stroke
+            st.Transparency = 0.5
+        end)
+
+        infoBtn.MouseEnter:Connect(function()
+            TweenService:Create(infoBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.accent, TextColor3 = C.text }):Play()
+        end)
+
+        infoBtn.MouseLeave:Connect(function()
+            TweenService:Create(infoBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.stroke, TextColor3 = C.muted }):Play()
+        end)
+
+        btn.MouseButton1Click:Connect(function()
+            local e = slot.entry
+            if not e then
+                return
+            end
+            if e.run then
+                safeRun(e)
+            else
+                setStatus("No script linked for \"" .. e.name .. "\" yet", C.muted)
+            end
+        end)
+
+        infoBtn.MouseButton1Click:Connect(function()
+            local e = slot.entry
+            if e then
+                openInfo(e)
+            end
+        end)
+
+        slots[i] = slot
+    end
+
+    local pagerY = SEARCH_H + 8 + gridH + 8
+
+    local function pagerButton(text, x)
+        local b = Instance.new("TextButton")
+        b.Size = UDim2.fromOffset(78, PAGER_H)
+        b.Position = UDim2.fromOffset(x, pagerY)
+        b.BackgroundColor3 = C.card
+        b.BorderSizePixel = 0
+        b.Text = text
+        b.TextColor3 = C.text
+        b.Font = Enum.Font.GothamBold
+        b.TextSize = isMobile and 12 or 13
+        b.AutoButtonColor = false
+        b.Parent = parent
+        addCorner(b, 8)
+        addStroke(b, C.stroke, 1, 0.5)
+        return b
+    end
+
+    local prevBtn = pagerButton("‹ Prev", 0)
+    local nextBtn = pagerButton("Next ›", CONTENT_W - 78)
+
+    local countLabel = Instance.new("TextLabel")
+    countLabel.Size = UDim2.fromOffset(CONTENT_W - 172, PAGER_H)
+    countLabel.Position = UDim2.fromOffset(86, pagerY)
+    countLabel.BackgroundTransparency = 1
+    countLabel.Text = ""
+    countLabel.TextColor3 = C.muted
+    countLabel.Font = Enum.Font.Gotham
+    countLabel.TextSize = isMobile and 11 or 12
+    countLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    countLabel.TextXAlignment = Enum.TextXAlignment.Center
+    countLabel.Parent = parent
+
+    local function getFiltered()
+        local q = search.Text:lower()
+        if q == "" then
+            return list
+        end
+        local out = {}
+        for _, e in ipairs(list) do
+            if e.name:lower():find(q, 1, true) or (e.info and e.info:lower():find(q, 1, true)) then
+                out[#out + 1] = e
+            end
+        end
+        return out
+    end
+
+    local function render()
+        local items = getFiltered()
+        local pages = math.max(1, math.ceil(#items / perPage))
+        if state.page > pages then
+            state.page = pages
+        end
+
+        pageLabel.Text = state.page .. " / " .. pages
+        prevBtn.TextColor3 = state.page > 1 and C.text or C.muted
+        nextBtn.TextColor3 = state.page < pages and C.text or C.muted
+        countLabel.Text = #items .. (isMobile and " found" or (#items == 1 and " result" or " results"))
+
+        local offset = (state.page - 1) * perPage
+        for i, slot in ipairs(slots) do
+            local e = items[offset + i]
+            slot.entry = e
+            if e then
+                slot.btn.Visible = true
+                slot.label.Text = e.name
+                slot.btn.BackgroundColor3 = C.card
+                slot.stroke.Color = C.stroke
+                slot.stroke.Transparency = 0.5
+            else
+                slot.btn.Visible = false
+            end
+        end
+
+        emptyLabel.Visible = #items == 0
+        if #items == 0 then
+            emptyLabel.Text = "No results for \"" .. search.Text .. "\""
+        end
+    end
+
+    local function changePage(delta)
+        local items = getFiltered()
+        local pages = math.max(1, math.ceil(#items / perPage))
+        local np = math.clamp(state.page + delta, 1, pages)
+        if np ~= state.page then
+            state.page = np
+            render()
+        end
+    end
+
+    prevBtn.MouseButton1Click:Connect(function()
+        changePage(-1)
+    end)
+
+    nextBtn.MouseButton1Click:Connect(function()
+        changePage(1)
+    end)
+
+    search:GetPropertyChangedSignal("Text"):Connect(function()
+        state.page = 1
+        render()
+    end)
+
+    render()
+    return { render = render, changePage = changePage }
+end
+
+listTabs.gloves = createListTab(contentFrames.gloves, glovesEntries)
+listTabs.badges = createListTab(contentFrames.badges, badgesEntries)
+
+--// TOGGLE CARD WIDGET
+
+local function createToggleCard(parent, y, titleText, descText, defaultOn, onChange)
+    local card = Instance.new("Frame")
+    card.Size = UDim2.fromOffset(CONTENT_W, 64)
+    card.Position = UDim2.fromOffset(0, y)
+    card.BackgroundColor3 = C.card
+    card.BorderSizePixel = 0
+    card.Parent = parent
+    addCorner(card, 12)
+    addStroke(card, C.stroke, 1, 0.5)
+
+    local t = Instance.new("TextLabel")
+    t.Size = UDim2.new(1, -78, 0, 20)
+    t.Position = UDim2.fromOffset(14, 10)
+    t.BackgroundTransparency = 1
+    t.Text = titleText
+    t.TextColor3 = C.text
+    t.Font = Enum.Font.GothamBold
+    t.TextSize = isMobile and 13 or 14
+    t.TextXAlignment = Enum.TextXAlignment.Left
+    t.Parent = card
+
+    local d = Instance.new("TextLabel")
+    d.Size = UDim2.new(1, -78, 0, 28)
+    d.Position = UDim2.fromOffset(14, 31)
+    d.BackgroundTransparency = 1
+    d.Text = descText
+    d.TextColor3 = C.muted
+    d.Font = Enum.Font.Gotham
+    d.TextSize = isMobile and 10 or 11
+    d.TextWrapped = true
+    d.TextXAlignment = Enum.TextXAlignment.Left
+    d.TextYAlignment = Enum.TextYAlignment.Top
+    d.Parent = card
+
+    local sw = Instance.new("Frame")
+    sw.Size = UDim2.fromOffset(44, 24)
+    sw.Position = UDim2.new(1, -14, 0.5, 0)
+    sw.AnchorPoint = Vector2.new(1, 0.5)
+    sw.BackgroundColor3 = C.stroke
+    sw.BorderSizePixel = 0
+    sw.Parent = card
+    addCorner(sw, 12)
+
+    local knob = Instance.new("Frame")
+    knob.Size = UDim2.fromOffset(18, 18)
+    knob.Position = UDim2.fromOffset(3, 3)
+    knob.BackgroundColor3 = C.text
+    knob.BorderSizePixel = 0
+    knob.Parent = sw
+    addCorner(knob, 9)
+
+    local hit = Instance.new("TextButton")
+    hit.Size = UDim2.fromScale(1, 1)
+    hit.BackgroundTransparency = 1
+    hit.Text = ""
+    hit.Parent = card
+    hit.ZIndex = 5
+
+    local state = { on = defaultOn and true or false }
+
+    local function paint(animate)
+        local targetColor = state.on and C.accent or C.stroke
+        local targetPos = state.on and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
+        if animate then
+            TweenService:Create(sw, TweenInfo.new(0.15), { BackgroundColor3 = targetColor }):Play()
+            TweenService:Create(knob, TweenInfo.new(0.15), { Position = targetPos }):Play()
+        else
+            sw.BackgroundColor3 = targetColor
+            knob.Position = targetPos
+        end
+    end
+
+    paint(false)
+
+    hit.MouseButton1Click:Connect(function()
+        state.on = not state.on
+        paint(true)
+        if onChange then
+            onChange(state.on)
+        end
+    end)
+
+    return state
+end
+
+--// INFINITE YIELD LOADER
+
+local function loadInfiniteYield()
+    local ok, err = pcall(function()
+        local fn = loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))
+        if type(fn) == "function" then
+            fn()
+        end
+    end)
+    if ok then
+        setStatus("Loaded Infinite Yield", C.success)
+        return true
+    end
+    setStatus("Infinite Yield failed: " .. tostring(err), C.danger)
+    return false
+end
+
+--// AUTO FARM TAB
+
+local farmFrame = contentFrames.farm
+local sweeps = 0
+local collectedTotal = 0
+local updateFarmLabel
+
+local slappleToggle = createToggleCard(
+    farmFrame,
+    0,
+    "Auto Collect Slapples",
+    "Fires prompts and touch events at every Slapple in the map. No walking, no touching, no slapping.",
+    cfg.autoSlapple,
+    function(on)
+        cfg.autoSlapple = on
+        if updateFarmLabel then
+            updateFarmLabel()
+        end
+        if on then
+            setStatus("Auto Collect Slapples: ON", C.success)
+        else
+            setStatus("Auto Collect Slapples: OFF", C.muted)
+        end
+    end
+)
+
+local farmLabel = Instance.new("TextLabel")
+farmLabel.Size = UDim2.fromOffset(CONTENT_W, 22)
+farmLabel.Position = UDim2.fromOffset(4, 74)
+farmLabel.BackgroundTransparency = 1
+farmLabel.Text = ""
+farmLabel.TextColor3 = C.accent2
+farmLabel.Font = Enum.Font.GothamMedium
+farmLabel.TextSize = isMobile and 11 or 12
+farmLabel.TextXAlignment = Enum.TextXAlignment.Left
+farmLabel.Parent = farmFrame
+
+local farmInfo = Instance.new("Frame")
+farmInfo.Size = UDim2.fromOffset(CONTENT_W, 76)
+farmInfo.Position = UDim2.fromOffset(0, 106)
+farmInfo.BackgroundColor3 = C.card
+farmInfo.BorderSizePixel = 0
+farmInfo.Parent = farmFrame
+addCorner(farmInfo, 12)
+addStroke(farmInfo, C.stroke, 1, 0.5)
+
+local farmInfoText = Instance.new("TextLabel")
+farmInfoText.Size = UDim2.new(1, -24, 1, -16)
+farmInfoText.Position = UDim2.fromOffset(12, 8)
+farmInfoText.BackgroundTransparency = 1
+farmInfoText.Text = "How it works: scans workspace for models named \"Slapple\", then fires any ProximityPrompt under them and fires touch begin/end events at their Glove / SlapNotifier parts against your Character's HumanoidRootPart. The server treats it as a pickup, so they collect without you moving or touching anything."
+farmInfoText.TextWrapped = true
+farmInfoText.TextXAlignment = Enum.TextXAlignment.Left
+farmInfoText.TextYAlignment = Enum.TextYAlignment.Top
+farmInfoText.TextColor3 = C.muted
+farmInfoText.Font = Enum.Font.Gotham
+farmInfoText.TextSize = isMobile and 10 or 11
+farmInfoText.Parent = farmInfo
+
+updateFarmLabel = function()
+    farmLabel.Text = string.format(
+        "Sweeps %d  ·  Slapples hit %d  ·  Auto collect %s",
+        sweeps,
+        collectedTotal,
+        slappleToggle.on and "ON" or "OFF"
+    )
+end
+updateFarmLabel()
+
+local function collectSlapples()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hits = 0
+
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("Model") and obj.Name:lower():find("slapple", 1, true) then
+            local did = false
+            for _, d in ipairs(obj:GetDescendants()) do
+                if d:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
+                    pcall(fireproximityprompt, d)
+                    did = true
+                elseif hrp and d:IsA("BasePart") and type(firetouchinterest) == "function" then
+                    local nm = d.Name:lower()
+                    if nm == "glove" or nm == "slapnotifier" or nm == "slapple" or nm == "handle" then
+                        pcall(firetouchinterest, d, hrp, 0)
+                        pcall(firetouchinterest, d, hrp, 1)
+                        did = true
+                    end
+                end
+            end
+            if did then
+                hits += 1
+            end
+        end
+    end
+
+    return hits
+end
+
+task.spawn(function()
+    while alive and gui.Parent do
+        if slappleToggle.on then
+            local ok, n = pcall(collectSlapples)
+            sweeps += 1
+            if ok and n and n > 0 then
+                collectedTotal += n
+            end
+            updateFarmLabel()
+        end
+        task.wait(0.6)
+    end
+end)
+
+--// ADDONS TAB
+
+local addonsFrame = contentFrames.addons
+
+local iyToggle = createToggleCard(
+    addonsFrame,
+    0,
+    "Auto-load Infinite Yield",
+    "Loads Infinite Yield automatically right after this GUI starts.",
+    cfg.autoIY,
+    function(on)
+        cfg.autoIY = on
+        if on then
+            setStatus("Auto-load Infinite Yield: ON", C.success)
+            loadInfiniteYield()
+        else
+            setStatus("Auto-load Infinite Yield: OFF", C.muted)
+        end
+    end
+)
+
+local iyBtn = Instance.new("TextButton")
+iyBtn.Size = UDim2.fromOffset(CONTENT_W, 46)
+iyBtn.Position = UDim2.fromOffset(0, 74)
+iyBtn.BackgroundColor3 = C.card
+iyBtn.BorderSizePixel = 0
+iyBtn.Text = "Load Infinite Yield now"
+iyBtn.TextColor3 = C.accent2
+iyBtn.Font = Enum.Font.GothamBold
+iyBtn.TextSize = isMobile and 13 or 14
+iyBtn.AutoButtonColor = false
+iyBtn.Parent = addonsFrame
+addCorner(iyBtn, 12)
+addStroke(iyBtn, C.stroke, 1, 0.5)
+
+iyBtn.MouseEnter:Connect(function()
+    TweenService:Create(iyBtn, TweenInfo.new(0.12), { BackgroundColor3 = C.cardHover }):Play()
+end)
+iyBtn.MouseLeave:Connect(function()
+    TweenService:Create(iyBtn, TweenInfo.new(0.12), { BackgroundColor3 = C.card }):Play()
+end)
+iyBtn.MouseButton1Click:Connect(function()
+    loadInfiniteYield()
+end)
+
+local addonsInfo = Instance.new("TextLabel")
+addonsInfo.Size = UDim2.new(1, 0, 0, 40)
+addonsInfo.Position = UDim2.fromOffset(4, 130)
+addonsInfo.BackgroundTransparency = 1
+addonsInfo.Text = "Both toggles save between executions. Infinite Yield runs at https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"
+addonsInfo.TextWrapped = true
+addonsInfo.TextXAlignment = Enum.TextXAlignment.Left
+addonsInfo.TextYAlignment = Enum.TextYAlignment.Top
+addonsInfo.TextColor3 = C.muted
+addonsInfo.Font = Enum.Font.Gotham
+addonsInfo.TextSize = isMobile and 10 or 11
+addonsInfo.Parent = addonsFrame
+
+--// TAB SWITCHING
+
+function selectTab(id)
+    activeTab = id
+    for tid, frame in pairs(contentFrames) do
+        frame.Visible = (tid == id)
+    end
+    for tid, btn in pairs(tabButtons) do
+        local selected = (tid == id)
+        btn.BackgroundColor3 = selected and C.accent or C.card
+        btn.TextColor3 = selected and C.text or C.muted
+        btn.stroke.Color = selected and C.accent2 or C.stroke
+        btn.stroke.Transparency = selected and 0.2 or 0.6
+    end
+    local lt = listTabs[id]
+    if lt then
+        lt.render()
+    end
+end
+
+--// REOPEN PILL
 
 local reopen = Instance.new("TextButton")
 reopen.Size = UDim2.fromOffset(200, 38)
@@ -855,93 +1319,21 @@ reopen.MouseButton1Click:Connect(function()
     window.Visible = true
 end)
 
--- Search, filter, paging
-
-local page = 1
-
-local function getFiltered()
-    local q = searchBox.Text:lower()
-    if q == "" then
-        return entries
-    end
-    local out = {}
-    for _, e in ipairs(entries) do
-        if e.name:lower():find(q, 1, true) or (e.info and e.info:lower():find(q, 1, true)) then
-            out[#out + 1] = e
-        end
-    end
-    return out
-end
-
-local function render()
-    local list = getFiltered()
-    local pages = math.max(1, math.ceil(#list / perPage))
-    if page > pages then
-        page = pages
-    end
-
-    pageLabel.Text = page .. " / " .. pages
-    prevBtn.TextColor3 = page > 1 and C.text or C.muted
-    nextBtn.TextColor3 = page < pages and C.text or C.muted
-
-    local offset = (page - 1) * perPage
-    for i, slot in ipairs(slots) do
-        local e = list[offset + i]
-        slot.entry = e
-        if e then
-            slot.btn.Visible = true
-            slot.label.Text = e.name
-            slot.btn.BackgroundColor3 = C.card
-            slot.stroke.Color = C.stroke
-            slot.stroke.Transparency = 0.5
-        else
-            slot.btn.Visible = false
-        end
-    end
-
-    emptyLabel.Visible = #list == 0
-    if #list == 0 then
-        emptyLabel.Text = "No results for \"" .. searchBox.Text .. "\""
-    end
-end
-
-local function changePage(delta)
-    local list = getFiltered()
-    local pages = math.max(1, math.ceil(#list / perPage))
-    local np = math.clamp(page + delta, 1, pages)
-    if np ~= page then
-        page = np
-        render()
-    end
-end
-
-prevBtn.MouseButton1Click:Connect(function()
-    changePage(-1)
-end)
-
-nextBtn.MouseButton1Click:Connect(function()
-    changePage(1)
-end)
-
-searchBox:GetPropertyChangedSignal("Text"):Connect(function()
-    page = 1
-    render()
-end)
-
--- Collapse / close
+--// COLLAPSE / CLOSE
 
 local collapsed = false
 local function setCollapsed(state)
     collapsed = state
     minBtn.Text = state and "+" or "–"
-    searchBox.Visible = not state
-    pageLabel.Visible = not state
-    body.Visible = not state
-    prevBtn.Visible = not state
-    nextBtn.Visible = not state
+    for _, frame in pairs(contentFrames) do
+        frame.Visible = (not state) and (activeTab == frame.Name:sub(5))
+    end
+    for _, btn in pairs(tabButtons) do
+        btn.Visible = not state
+    end
     statusLabel.Visible = not state
     TweenService:Create(window, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.fromOffset(W, state and HEADER_H or totalH),
+        Size = UDim2.fromOffset(W, state and HEADER_H or H),
     }):Play()
 end
 
@@ -954,7 +1346,7 @@ closeBtn.MouseButton1Click:Connect(function()
     reopen.Visible = true
 end)
 
--- Drag by header
+--// DRAG BY HEADER
 
 local dragging = false
 local dragStart, startPos
@@ -988,7 +1380,7 @@ UserInputService.InputChanged:Connect(function(input)
     end
 end)
 
--- Keyboard shortcuts
+--// KEYBOARD SHORTCUTS
 
 UserInputService.InputBegan:Connect(function(input, processed)
     if processed then
@@ -1000,22 +1392,53 @@ UserInputService.InputBegan:Connect(function(input, processed)
         end
         return
     end
-    if collapsed or searchBox:IsFocused() then
+    if collapsed then
         return
     end
-    if input.KeyCode == Enum.KeyCode.Left then
-        changePage(-1)
-    elseif input.KeyCode == Enum.KeyCode.Right then
-        changePage(1)
+    local focused = false
+    for _, frame in pairs(contentFrames) do
+        for _, d in ipairs(frame:GetDescendants()) do
+            if d:IsA("TextBox") and d:IsFocused() then
+                focused = true
+                break
+            end
+        end
+        if focused then
+            break
+        end
+    end
+    if focused then
+        return
+    end
+
+    local k = input.KeyCode
+    if k == Enum.KeyCode.One then
+        selectTab("gloves")
+    elseif k == Enum.KeyCode.Two then
+        selectTab("badges")
+    elseif k == Enum.KeyCode.Three then
+        selectTab("farm")
+    elseif k == Enum.KeyCode.Four then
+        selectTab("addons")
+    elseif k == Enum.KeyCode.Left then
+        local lt = listTabs[activeTab]
+        if lt then
+            lt.changePage(-1)
+        end
+    elseif k == Enum.KeyCode.Right then
+        local lt = listTabs[activeTab]
+        if lt then
+            lt.changePage(1)
+        end
     end
 end)
 
--- Animated title color
+--// TITLE COLOR CYCLE
 
 task.spawn(function()
     local cycle = { C.accent, C.accent2, Color3.fromRGB(255, 107, 129), Color3.fromRGB(255, 196, 84) }
     local i = 1
-    while gui.Parent do
+    while alive and gui.Parent do
         i = (i % #cycle) + 1
         TweenService:Create(title, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
             TextColor3 = cycle[i],
@@ -1024,7 +1447,25 @@ task.spawn(function()
     end
 end)
 
-render()
+selectTab("gloves")
+
+env.GG5000Cleanup = function()
+    alive = false
+    if gui then
+        gui:Destroy()
+    end
+end
+
+--// AUTO-LOAD INFINITE YIELD
+
+task.defer(function()
+    if cfg.autoIY then
+        task.wait(0.4)
+        if alive and iyToggle.on then
+            loadInfiniteYield()
+        end
+    end
+end)
 
 --// AUTO-RUN CHECK (kept from original)
 
