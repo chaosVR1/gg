@@ -1,3 +1,4 @@
+
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
@@ -27,7 +28,7 @@ end
 
 local function addStroke(inst, color, thickness, transparency)
     local s = Instance.new("UIStroke")
-    s.Color = color
+    s.Color = color or C.stroke
     s.Thickness = thickness or 1
     s.Transparency = transparency or 0
     s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
@@ -35,7 +36,7 @@ local function addStroke(inst, color, thickness, transparency)
     return s
 end
 
---// PERSISTENT CONFIG + CLEANUP OF OLD RUNS
+--// CLEANUP + PERSISTENT CONFIG
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
 if type(env.GG5000Cleanup) == "function" then
@@ -55,6 +56,11 @@ end
 env.GG5000Config = cfg
 
 local alive = true
+local connections = {}
+local function track(conn)
+    connections[#connections + 1] = conn
+    return conn
+end
 
 --// ACTIONS
 
@@ -190,8 +196,6 @@ local function runCamera()
         return
     end
 
-    local taken = 0
-
     for _, spot in ipairs(PNG_SPOTS) do
         local _, targetPos, lookVec = spot[1], spot[2], spot[3]
         local matchedPart = nil
@@ -204,10 +208,7 @@ local function runCamera()
         end
 
         if matchedPart then
-            local success = photographPart(matchedPart, lookVec)
-            if success then
-                taken += 1
-            end
+            photographPart(matchedPart, lookVec)
         end
         task.wait(0.5)
     end
@@ -470,6 +471,9 @@ local function fitScale()
     uiScale.Scale = math.clamp(s, 0.55, 1)
 end
 fitScale()
+if workspace.CurrentCamera then
+    track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScale))
+end
 
 --// HEADER + CONTROLS
 
@@ -573,7 +577,7 @@ local function setStatus(msg, color)
     statusLabel.Text = msg
     statusLabel.TextColor3 = color or C.muted
     task.delay(6, function()
-        if seq == statusSeq then
+        if seq == statusSeq and statusLabel.Parent then
             statusLabel.Text = "Ready"
             statusLabel.TextColor3 = C.muted
         end
@@ -684,7 +688,8 @@ infoClose.MouseButton1Click:Connect(function()
 end)
 
 local function openInfo(entry)
-    infoCardTitle.Text = entry.name:sub(1, 1):upper() .. entry.name:sub(2)
+    local nm = entry.name or ""
+    infoCardTitle.Text = nm:sub(1, 1):upper() .. nm:sub(2)
     infoText.Text = entry.info or "No information available."
     infoScroll.CanvasPosition = Vector2.new(0, 0)
     infoOverlay.Visible = true
@@ -700,6 +705,7 @@ local TABS = {
 }
 
 local tabButtons = {}
+local tabStrokes = {}
 local contentFrames = {}
 local listTabs = {}
 local activeTab = "gloves"
@@ -725,13 +731,14 @@ for i, tab in ipairs(TABS) do
     b.AutoButtonColor = false
     b.Parent = window
     addCorner(b, 10)
-    b.stroke = addStroke(b, C.stroke, 1, 0.6)
+    tabStrokes[tab.id] = addStroke(b, C.stroke, 1, 0.6)
+    tabButtons[tab.id] = b
+
     b.MouseButton1Click:Connect(function()
         if selectTab then
             selectTab(tab.id)
         end
     end)
-    tabButtons[tab.id] = b
 
     local f = Instance.new("Frame")
     f.Name = "Tab_" .. tab.id
@@ -1279,7 +1286,7 @@ addonsInfo.Parent = addonsFrame
 
 --// TAB SWITCHING
 
-function selectTab(id)
+selectTab = function(id)
     activeTab = id
     for tid, frame in pairs(contentFrames) do
         frame.Visible = (tid == id)
@@ -1288,8 +1295,11 @@ function selectTab(id)
         local selected = (tid == id)
         btn.BackgroundColor3 = selected and C.accent or C.card
         btn.TextColor3 = selected and C.text or C.muted
-        btn.stroke.Color = selected and C.accent2 or C.stroke
-        btn.stroke.Transparency = selected and 0.2 or 0.6
+        local st = tabStrokes[tid]
+        if st then
+            st.Color = selected and C.accent2 or C.stroke
+            st.Transparency = selected and 0.2 or 0.6
+        end
     end
     local lt = listTabs[id]
     if lt then
@@ -1325,8 +1335,8 @@ local collapsed = false
 local function setCollapsed(state)
     collapsed = state
     minBtn.Text = state and "+" or "–"
-    for _, frame in pairs(contentFrames) do
-        frame.Visible = (not state) and (activeTab == frame.Name:sub(5))
+    for tid, frame in pairs(contentFrames) do
+        frame.Visible = (not state) and (activeTab == tid)
     end
     for _, btn in pairs(tabButtons) do
         btn.Visible = not state
@@ -1364,8 +1374,8 @@ header.InputBegan:Connect(function(input)
     end
 end)
 
-UserInputService.InputChanged:Connect(function(input)
-    if not dragging then
+track(UserInputService.InputChanged:Connect(function(input)
+    if not dragging or not gui.Parent then
         return
     end
     if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
@@ -1378,12 +1388,12 @@ UserInputService.InputChanged:Connect(function(input)
             startPos.Y.Offset + delta.Y / s
         )
     end
-end)
+end))
 
 --// KEYBOARD SHORTCUTS
 
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed then
+track(UserInputService.InputBegan:Connect(function(input, processed)
+    if processed or not gui.Parent then
         return
     end
     if infoOverlay.Visible then
@@ -1431,7 +1441,7 @@ UserInputService.InputBegan:Connect(function(input, processed)
             lt.changePage(1)
         end
     end
-end)
+end))
 
 --// TITLE COLOR CYCLE
 
@@ -1451,6 +1461,12 @@ selectTab("gloves")
 
 env.GG5000Cleanup = function()
     alive = false
+    for _, conn in ipairs(connections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    connections = {}
     if gui then
         gui:Destroy()
     end
