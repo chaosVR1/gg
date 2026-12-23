@@ -65,6 +65,9 @@ end
 if cfg.slapFarm == nil then
     cfg.slapFarm = true
 end
+-- slapple hop farm never auto-starts on execute; flip the toggle each session
+cfg.slappleFarm = false
+env.GG5000SlappleFarmStop = true
 env.GG5000Config = cfg
 
 local alive = true
@@ -1338,7 +1341,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -(PAD + 44 + 150), 0, 14),
     Position = UDim2.fromOffset(PAD + 44, isMobile and 27 or 31),
     BackgroundTransparency = 1,
-    Text = "v3.6  ·  MONO  ·  " .. #badgesEntries .. " badges+gloves  ·  drag ◢ to rescale",
+    Text = "v3.7  ·  MONO  ·  " .. #badgesEntries .. " badges+gloves  ·  drag ◢ to rescale",
     TextColor3 = C.muted,
     Font = Enum.Font.Gotham,
     TextSize = isMobile and 8 or 10,
@@ -2023,9 +2026,40 @@ local slappleToggle = createToggleCard(
     end
 )
 
+local slappleFarmToggle
+local startSlappleFarm
+
+slappleFarmToggle = createToggleCard(
+    farmFrame,
+    152,
+    "Slapple Farm — collect all + rejoin / server hop",
+    "Separate toggle from Auto Collect. Enters the arena via Lobby.Teleport1 if needed, touches every Slapple Glove part in Arena, then queues its own follow-up and hops to a random public server (same-server rejoin fallback). Repeats after each teleport until toggled off.",
+    false,
+    function(on)
+        cfg.slappleFarm = on
+        env.GG5000SlappleFarmStop = not on
+        if on then
+            if type(startSlappleFarm) == "function" then
+                local ok, err = pcall(startSlappleFarm)
+                if not ok then
+                    cfg.slappleFarm = false
+                    env.GG5000SlappleFarmStop = true
+                    slappleFarmToggle.set(false)
+                    setStatus("Slapple Farm failed: " .. tostring(err), C.accent)
+                end
+            end
+        else
+            setStatus("Slapple Farm: OFF", C.muted)
+        end
+        if updateFarmLabel then
+            updateFarmLabel()
+        end
+    end
+)
+
 local farmLabel = mk("TextLabel", {
     Size = UDim2.fromOffset(CONTENT_W, 22),
-    Position = UDim2.fromOffset(6, 152),
+    Position = UDim2.fromOffset(6, 226),
     BackgroundTransparency = 1,
     Text = "",
     TextColor3 = C.accent2,
@@ -2036,8 +2070,8 @@ local farmLabel = mk("TextLabel", {
 }, farmFrame)
 
 local farmInfo = mk("Frame", {
-    Size = UDim2.fromOffset(CONTENT_W, 116),
-    Position = UDim2.fromOffset(0, 180),
+    Size = UDim2.fromOffset(CONTENT_W, 138),
+    Position = UDim2.fromOffset(0, 250),
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
 }, farmFrame)
@@ -2048,7 +2082,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -24, 1, -16),
     Position = UDim2.fromOffset(12, 8),
     BackgroundTransparency = 1,
-    Text = "Slap Aura: own toggle, 5 cycles per second (0.2s). Reads the equipped glove from leaderstats.Glove (tool name fallback) and equips a backpack tool if none is held. Refuses to fire while your character is InLobby. Each cycle looks up the glove's real hit remote (Boxer/Default/Extended -> b, Dual/All -> GeneralHit, Snow -> SnowHit, Killstreak -> KSHit, ... then <Glove>Hit, then b/GeneralHit), calls tool:Activate(), waits 0.04s, then fires hit:FireServer(part) at up to 4 valid targets inside 15.5 studs (InLobby, Ragdolled and UnoReverseCard targets skipped; Null's Imp.Body and NPCs as fallback). Server hit debounce still limits real slaps. Auto Collect Slapples: no auto-arena code at all — nothing touches Lobby.Teleport1 and it never moves you. It just locates workspace.Arena.island5.Slapples and fires touch begin + end from your HumanoidRootPart into each slapple's Glove part every 0.5s, so enter the arena yourself.",
+    Text = "Slap Aura: own toggle, 5 cycles/s (0.2s). Reads leaderstats.Glove (tool fallback), equips a backpack glove if empty, skips while InLobby, calls tool:Activate(), waits 0.04s, then fires the resolved hit remote (Boxer/Default/Extended -> b, Dual/All -> GeneralHit, Snow -> SnowHit, Killstreak -> KSHit, ... then <Glove>Hit, then b/GeneralHit) at up to 4 valid targets inside 15.5 studs (InLobby, Ragdolled and UnoReverseCard skipped; Imp.Body and NPCs fallback). Server debounce still caps real slaps. Auto Collect Slapples: pickup-only loop on workspace.Arena.island5.Slapples, no arena entry, no portal, no teleport. Slapple Farm: separate toggle — enters arena via Lobby.Teleport1 if needed, touches every Slapple Glove part in Arena, then queues itself and hops to a random public server (rejoin fallback), repeating until switched off.",
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
@@ -2064,14 +2098,20 @@ local function currentSlaps()
 end
 
 updateFarmLabel = function()
+    local hops = tonumber(env.GG5000SlappleFarmHops) or 0
+    local farmState = tostring(env.GG5000SlappleFarmState or "idle")
+    local farmCollected = tonumber(env.GG5000SlappleFarmCollected) or 0
+    local shownCollected = math.max(collectedTotal, farmCollected)
     farmLabel.Text = string.format(
-        "Slaps %s  ·  Aura %s [%s] (%d sent)  ·  Slapples %d  ·  Folder %s",
+        "Slaps %s  ·  Aura %s [%s] (%d)  ·  Slapples %d  ·  Hop %s [%s] x%d",
         currentSlaps(),
         slapToggle.on and "ON" or "OFF",
         slapMode,
         slapsFired,
-        collectedTotal,
-        folderFound and "found" or "missing"
+        shownCollected,
+        slappleFarmToggle.on and "ON" or "OFF",
+        farmState,
+        hops
     )
 end
 updateFarmLabel()
@@ -2092,6 +2132,17 @@ local exploitsEntries = {
         updateFarmLabel()
         setStatus("Auto Collect Slapples: ON", C.success)
         return "Auto Collect Slapples enabled"
+    end },
+    { name = "slapple farm + hop (built-in)", info = "Turns on the separate Slapple Farm toggle in Auto Farm: enters the arena via Lobby.Teleport1 if needed, fires touch on every Slapple Glove part in Arena, then queues its own follow-up and hops to a random public server (same-server rejoin fallback) in a loop. Needs queue_on_teleport.", run = function()
+        slappleFarmToggle.set(true)
+        cfg.slappleFarm = true
+        env.GG5000SlappleFarmStop = false
+        if type(startSlappleFarm) ~= "function" then
+            error("slapple farm starter not ready", 0)
+        end
+        startSlappleFarm()
+        updateFarmLabel()
+        return "Slapple Farm + hop enabled"
     end },
     { name = "load infinite yield", info = "Downloads and loads Infinite Yield from the EdgeIY master source, same as the Auto-load toggle in Addons.", run = function()
         loadInfiniteYield()
@@ -2388,7 +2439,7 @@ end)
 
 task.spawn(function()
     while alive and gui.Parent do
-        if slapToggle.on or slappleToggle.on then
+        if slapToggle.on or slappleToggle.on or slappleFarmToggle.on then
             updateFarmLabel()
         end
         task.wait(0.25)
@@ -2491,6 +2542,262 @@ task.spawn(function()
         task.wait(0.5)
     end
 end)
+
+--// SLAPPLE FARM (collect all + queue follow-up + rejoin / server hop)
+
+-- Self-requeueing body. %q is the only format token, so T:format(T) is a fixed point:
+-- running the produced chunk re-queues the exact same chunk before every hop.
+local SLAPPLE_FARM_TEMPLATE = [==[
+if game.PlaceId ~= 6403373529 then return end
+local T = %q
+local SELF = T:format(T)
+
+local Players = game:GetService("Players")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+
+local function envTable()
+    return (type(getgenv) == "function" and getgenv()) or _G
+end
+
+local function setState(stateText)
+    local e = envTable()
+    e.GG5000SlappleFarmState = stateText
+end
+
+local function shouldStop()
+    local e = envTable()
+    if e.GG5000SlappleFarmStop == true then
+        e.GG5000SlappleFarmState = "stopped"
+        return true
+    end
+    return false
+end
+
+local function getQueueFn()
+    if type(queue_on_teleport) == "function" then
+        return queue_on_teleport
+    end
+    if type(queueonteleport) == "function" then
+        return queueonteleport
+    end
+    if type(syn) == "table" and type(syn.queue_on_teleport) == "function" then
+        return syn.queue_on_teleport
+    end
+    if type(fluxus) == "table" and type(fluxus.queue_on_teleport) == "function" then
+        return fluxus.queue_on_teleport
+    end
+    return nil
+end
+
+local function enterArenaIfNeeded()
+    local char = Players.LocalPlayer.Character or Players.LocalPlayer.CharacterAdded:Wait()
+    local hrp = char:WaitForChild("HumanoidRootPart", 30)
+    if not hrp then
+        return char, nil
+    end
+    if char:FindFirstChild("entered") then
+        return char, hrp
+    end
+    setState("entering arena")
+    local lobby = workspace:FindFirstChild("Lobby")
+    local portal = lobby and lobby:FindFirstChild("Teleport1")
+    if not portal then
+        return char, hrp
+    end
+    local startClock = os.clock()
+    repeat
+        task.wait(0.5)
+        if shouldStop() then
+            break
+        end
+        char = Players.LocalPlayer.Character or char
+        hrp = char and char:FindFirstChild("HumanoidRootPart")
+        if hrp and not char:FindFirstChild("entered") then
+            pcall(firetouchinterest, hrp, portal, 0)
+            pcall(firetouchinterest, hrp, portal, 1)
+        end
+    until (char and char:FindFirstChild("entered")) or os.clock() - startClock > 25
+    task.wait(1)
+    char = Players.LocalPlayer.Character or char
+    hrp = char and char:FindFirstChild("HumanoidRootPart")
+    return char, hrp
+end
+
+local function collectAllSlapples()
+    local arena = workspace:FindFirstChild("Arena")
+    if not arena then
+        return 0
+    end
+    local char = Players.LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp or type(firetouchinterest) ~= "function" then
+        return 0
+    end
+    local seen = {}
+    local hits = 0
+    local function touch(part)
+        if not part or not part:IsA("BasePart") or seen[part] then
+            return
+        end
+        seen[part] = true
+        if part.Transparency >= 1 then
+            return
+        end
+        pcall(firetouchinterest, hrp, part, 0)
+        pcall(firetouchinterest, hrp, part, 1)
+        hits += 1
+        task.wait(0.05)
+    end
+    for _, v in ipairs(arena:GetDescendants()) do
+        if v:IsA("BasePart") then
+            local nm = tostring(v.Name)
+            local low = nm:lower()
+            if low == "glove" then
+                local par = v.Parent
+                local gp = par and par.Parent
+                local parName = par and tostring(par.Name):lower() or ""
+                local gpName = gp and tostring(gp.Name):lower() or ""
+                if parName:find("slapple") or gpName:find("slapple") then
+                    touch(v)
+                end
+            elseif low:find("slapple") then
+                local childGlove = v:FindFirstChild("Glove")
+                if childGlove and childGlove:IsA("BasePart") then
+                    touch(childGlove)
+                else
+                    touch(v)
+                end
+            end
+        end
+    end
+    local folder = arena:FindFirstChild("Slapples", true)
+    if folder then
+        for _, item in ipairs(folder:GetChildren()) do
+            local g = item:FindFirstChild("Glove")
+            if g and g:IsA("BasePart") then
+                touch(g)
+            elseif item:IsA("BasePart") then
+                touch(item)
+            end
+        end
+    end
+    return hits
+end
+
+local function hopServer()
+    setState("hopping")
+    local q = getQueueFn()
+    if type(q) ~= "function" then
+        setState("no queue_on_teleport")
+        return false
+    end
+    local queued = pcall(q, SELF)
+    if not queued then
+        setState("queue failed")
+        return false
+    end
+    local ok, data = pcall(function()
+        return HttpService:JSONDecode(game:HttpGet("https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Asc&limit=100"))
+    end)
+    local target = nil
+    if ok and type(data) == "table" and type(data.data) == "table" then
+        local ids = {}
+        for _, s in ipairs(data.data) do
+            if type(s) == "table" and s.id and s.id ~= game.JobId and tonumber(s.playing) and tonumber(s.maxPlayers) and s.maxPlayers > s.playing then
+                ids[#ids + 1] = s.id
+            end
+        end
+        if #ids > 0 then
+            target = ids[math.random(1, #ids)]
+        end
+    end
+    local e = envTable()
+    e.GG5000SlappleFarmHops = (tonumber(e.GG5000SlappleFarmHops) or 0) + 1
+    if target then
+        local okHop = pcall(function()
+            TeleportService:TeleportToPlaceInstance(game.PlaceId, target, Players.LocalPlayer)
+        end)
+        if okHop then
+            return true
+        end
+    end
+    local okRejoin = pcall(function()
+        TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, Players.LocalPlayer)
+    end)
+    if not okRejoin then
+        pcall(function()
+            TeleportService:Teleport(game.PlaceId, Players.LocalPlayer)
+        end)
+    end
+    return true
+end
+
+repeat
+    task.wait(0.5)
+until (Players.LocalPlayer and game:IsLoaded()) or shouldStop()
+
+while not shouldStop() do
+    local char, hrp = enterArenaIfNeeded()
+    if shouldStop() then
+        break
+    end
+    if not hrp then
+        task.wait(1)
+    else
+        setState("collecting")
+        local best = 0
+        for pass = 1, 2 do
+            local n = collectAllSlapples()
+            if n > best then
+                best = n
+            end
+            if shouldStop() then
+                break
+            end
+            task.wait(0.4)
+        end
+        local e = envTable()
+        e.GG5000SlappleFarmCollected = (tonumber(e.GG5000SlappleFarmCollected) or 0) + best
+        e.GG5000SlappleFarmState = "collected " .. tostring(best) .. " this server"
+        task.wait(1.5)
+        if shouldStop() then
+            break
+        end
+        if not hopServer() then
+            task.wait(5)
+        end
+        task.wait(8)
+    end
+end
+setState("stopped")
+]==]
+
+local function buildSlappleFarmBody()
+    return SLAPPLE_FARM_TEMPLATE:format(SLAPPLE_FARM_TEMPLATE)
+end
+
+startSlappleFarm = function()
+    local q = getQueueOnTeleport()
+    if type(q) ~= "function" then
+        error("executor lacks queue_on_teleport", 0)
+    end
+    if type(firetouchinterest) ~= "function" then
+        error("executor lacks firetouchinterest", 0)
+    end
+    if tonumber(env.GG5000SlappleFarmHops) == nil then
+        env.GG5000SlappleFarmHops = 0
+    end
+    env.GG5000SlappleFarmStop = false
+    env.GG5000SlappleFarmState = "starting"
+    local body = buildSlappleFarmBody()
+    local fn, parseErr = loadstring(body)
+    if type(fn) ~= "function" then
+        error("slapple farm body failed to compile: " .. tostring(parseErr), 0)
+    end
+    task.spawn(fn)
+    setStatus("Slapple Farm: ON — collecting all slapples then hopping", C.success)
+end
 
 --// ADDONS TAB
 
@@ -2689,6 +2996,7 @@ end)
 
 local function doUnload()
     alive = false
+    env.GG5000SlappleFarmStop = true
     if type(env.GG5000Cleanup) == "function" then
         pcall(env.GG5000Cleanup)
     end
