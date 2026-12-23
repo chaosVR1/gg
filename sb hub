@@ -1,42 +1,50 @@
-
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
-
+local TeleportService = game:GetService("TeleportService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local C = {
-    panel = Color3.fromRGB(20, 22, 32),
-    card = Color3.fromRGB(32, 35, 51),
-    cardHover = Color3.fromRGB(44, 48, 71),
-    stroke = Color3.fromRGB(58, 62, 88),
-    text = Color3.fromRGB(240, 242, 250),
-    muted = Color3.fromRGB(140, 146, 170),
+    panel = Color3.fromRGB(18, 20, 30),
+    panel2 = Color3.fromRGB(24, 27, 40),
+    card = Color3.fromRGB(31, 35, 52),
+    cardHover = Color3.fromRGB(45, 50, 74),
+    stroke = Color3.fromRGB(58, 63, 92),
+    text = Color3.fromRGB(242, 244, 252),
+    muted = Color3.fromRGB(142, 148, 176),
     accent = Color3.fromRGB(124, 92, 255),
     accent2 = Color3.fromRGB(64, 224, 208),
-    danger = Color3.fromRGB(255, 107, 129),
+    danger = Color3.fromRGB(255, 92, 120),
     success = Color3.fromRGB(110, 231, 160),
 }
 
-local function addCorner(inst, radius)
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, radius)
-    c.Parent = inst
-    return c
+local function mk(class, props, parent)
+    local inst = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        inst[k] = v
+    end
+    if parent then
+        inst.Parent = parent
+    end
+    return inst
 end
 
-local function addStroke(inst, color, thickness, transparency)
-    local s = Instance.new("UIStroke")
-    s.Color = color or C.stroke
-    s.Thickness = thickness or 1
-    s.Transparency = transparency or 0
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
-    s.Parent = inst
-    return s
+local function corner(inst, r)
+    return mk("UICorner", { CornerRadius = UDim.new(0, r) }, inst)
 end
 
---// CLEANUP + PERSISTENT CONFIG
+local function stroke(inst, color, thick, transp)
+    return mk("UIStroke", {
+        Color = color or C.stroke,
+        Thickness = thick or 1,
+        Transparency = transp or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, inst)
+end
+
+--// CLEANUP + CONFIG
 
 local env = (type(getgenv) == "function" and getgenv()) or _G
 if type(env.GG5000Cleanup) == "function" then
@@ -62,25 +70,947 @@ local function track(conn)
     return conn
 end
 
---// ACTIONS
+--// SCRIPT FETCHING (validated, survives dead paste hosts)
+
+local function isLuaBody(body)
+    if type(body) ~= "string" or #body < 8 then
+        return false
+    end
+    local head = body:sub(1, 96):lower()
+    if head:find("<!doctype", 1, true) or head:find("<html", 1, true) then
+        return false
+    end
+    if head:find('{"error"', 1, true) then
+        return false
+    end
+    if head:find("title:", 1, true) or head:find("markdown content", 1, true) then
+        return false
+    end
+    return true
+end
+
+local function getRequester()
+    if type(request) == "function" then
+        return request
+    end
+    if type(http_request) == "function" then
+        return http_request
+    end
+    if type(syn) == "table" and type(syn.request) == "function" then
+        return syn.request
+    end
+    if type(http) == "table" and type(http.request) == "function" then
+        return http.request
+    end
+    return nil
+end
+
+local function doRequest(targetUrl, headers)
+    local req = getRequester()
+    if not req then
+        return nil
+    end
+    local ok, res = pcall(req, { Url = targetUrl, Method = "GET", Headers = headers or {} })
+    if not ok or type(res) ~= "table" then
+        return nil
+    end
+    local status = res.StatusCode or res.status
+    local body = res.Body or res.body
+    if (status == nil or status == 200) and isLuaBody(body) then
+        return body
+    end
+    return nil
+end
+
+local function httpFetch(source, nocache)
+    local ok, res = pcall(function()
+        return game:HttpGet(source, nocache)
+    end)
+    if ok and isLuaBody(res) then
+        return res
+    end
+    return nil
+end
+
+local function stripJina(body)
+    local marker = body:find("Markdown Content:")
+    if marker then
+        return (body:sub(marker + #"Markdown Content:"):gsub("^%s+", ""))
+    end
+    return body
+end
+
+local function fetchLua(source, nocache)
+    local body = httpFetch(source, nocache)
+    if body then
+        return body
+    end
+    if source:find("pastefy.app", 1, true) then
+        local proxied = "https://r.jina.ai/" .. source
+        body = doRequest(proxied, { ["X-Return-Format"] = "text" })
+        if body then
+            return body
+        end
+        local ok, res = pcall(function()
+            return game:HttpGet(proxied, true)
+        end)
+        if ok and type(res) == "string" then
+            res = stripJina(res)
+            if isLuaBody(res) then
+                return res
+            end
+        end
+    end
+    return nil
+end
 
 local function url(source, nocache)
     return function()
-        local fn = loadstring(game:HttpGet(source, nocache))
-        if type(fn) == "function" then
-            fn()
+        local body = fetchLua(source, nocache)
+        if type(body) ~= "string" or #body == 0 then
+            error("could not download script (source unreachable): " .. source, 0)
         end
+        local fn, parseErr = loadstring(body)
+        if type(fn) ~= "function" then
+            error("download was not valid Lua: " .. tostring(parseErr), 0)
+        end
+        return fn()
     end
 end
 
+--// TELEPORT QUEUE HELPERS + INLINE GLOVE ROUTINES
+
+local function getQueueOnTeleport()
+    if type(queue_on_teleport) == "function" then
+        return queue_on_teleport
+    end
+    if type(queueonteleport) == "function" then
+        return queueonteleport
+    end
+    if type(syn) == "table" and type(syn.queue_on_teleport) == "function" then
+        return syn.queue_on_teleport
+    end
+    return nil
+end
+
+local CHAR_SETUP = [=[
+local LocalPlayer = game:GetService("Players").LocalPlayer
+local Character, HumanoidRootPart, Humanoid
+pcall(function() Character = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait() end)
+pcall(function() HumanoidRootPart = Character:WaitForChild("HumanoidRootPart", 3600) end)
+pcall(function() Humanoid = Character:WaitForChild("Humanoid", 3600) end)
+LocalPlayer.CharacterAdded:Connect(function(AddedCharacter)
+    pcall(function()
+        Character = nil
+        HumanoidRootPart = nil
+        Humanoid = nil
+        task.wait()
+        Character = AddedCharacter
+        repeat task.wait() until Character:FindFirstChild("HumanoidRootPart")
+        HumanoidRootPart = Character:WaitForChild("HumanoidRootPart", 3600)
+        repeat task.wait() until Character:FindFirstChild("Humanoid")
+        Humanoid = Character:WaitForChild("Humanoid", 3600)
+    end)
+end)
+]=]
+
+local function buildQot(placeId, body)
+    return "if game.PlaceId ~= " .. tostring(placeId) .. " then return end\n"
+        .. "repeat task.wait(0.5) until game:GetService(\"Players\").LocalPlayer and game:IsLoaded()\n"
+        .. CHAR_SETUP .. "\n" .. body
+end
+
+local function queueBody(placeId, body)
+    local q = getQueueOnTeleport()
+    if type(q) ~= "function" then
+        return false
+    end
+    local ok = pcall(q, buildQot(placeId, body))
+    return ok
+end
+
+local function autoGet(placeId, body, waitFirst)
+    return function()
+        if not queueBody(placeId, body) then
+            error("executor lacks queue_on_teleport; cannot run the follow-up after teleport", 0)
+        end
+        if waitFirst then
+            task.wait(waitFirst)
+        end
+        TeleportService:Teleport(placeId)
+        return "Queued follow-up and teleporting..."
+    end
+end
+
+local function netRemote(name)
+    local net = ReplicatedStorage:FindFirstChild("_NETWORK")
+    if not net then
+        local marker = ReplicatedStorage:FindFirstChild("CMDRGetGloveIDs", true)
+        net = marker and marker.Parent
+    end
+    if net then
+        return net:FindFirstChild(name) or net:FindFirstChild(name .. " [STUDIO]")
+    end
+    return nil
+end
+
+local function fireNetwork(name, arg)
+    local r = netRemote(name)
+    if r then
+        pcall(function()
+            r:FireServer(arg)
+        end)
+        return true
+    end
+    return false
+end
+
+local function selectGlove(name)
+    local stats = LocalPlayer:FindFirstChild("leaderstats")
+    if stats and stats:FindFirstChild("Glove") and stats.Glove.Value == name then
+        return
+    end
+    fireNetwork("SelectGlove", name)
+    local t = tick()
+    repeat
+        task.wait()
+    until (stats and stats:FindFirstChild("Glove") and stats.Glove.Value == name) or tick() - t > 2
+    task.wait(0.1)
+end
+
+local function enterArena(part)
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    local hrp = char:WaitForChild("HumanoidRootPart")
+    local oldcf = part.CFrame
+    part.CanCollide = false
+    part.CanTouch = true
+    repeat
+        task.wait()
+        pcall(function()
+            part:PivotTo(hrp.CFrame)
+        end)
+    until char:FindFirstChild("entered")
+    part:PivotTo(oldcf)
+    part.CanCollide = true
+end
+
+local function teleportToPosition(cf, seconds)
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    local hrp = char:WaitForChild("HumanoidRootPart")
+    local t = tick()
+    while tick() - t < (seconds or 1) do
+        pcall(function()
+            hrp:PivotTo(cf)
+        end)
+        task.wait()
+    end
+end
+
+--// JOB BODIES (run after teleport via queue_on_teleport)
+
+local BODY_DOORKEEPER = [==[
+while true do
+    for i, v in pairs(workspace:GetDescendants()) do
+        if v:IsA("ClickDetector") then
+            pcall(fireclickdetector, v)
+            task.wait(0.222)
+        end
+    end
+end
+]==]
+
+local BODY_LOTUS = [==[
+fireclickdetector(workspace.Lotus1_Red.Lotus.Primary.ClickDetector)
+game:GetService("ReplicatedStorage").Remotes.Lotus2Complete:FireServer()
+fireclickdetector(workspace.Lotus4_Pink.Lotus.Primary.ClickDetector)
+fireclickdetector(workspace.Lotus5_White.Lotus.Primary.ClickDetector)
+workspace.Lotus3_Blue.Detector.CanCollide = false
+workspace.Lotus3_Blue.Detector.CanTouch = true
+workspace.Lotus3_Blue.Detector.Transparency = 1
+task.spawn(function()
+    while true do
+        workspace.Lotus3_Blue.Detector:PivotTo(HumanoidRootPart.CFrame)
+        task.wait()
+    end
+end)
+task.wait(2)
+game:GetService("ReplicatedStorage").Remotes.Minigames.Complete:FireServer()
+repeat task.wait() until workspace.Lotus3_Blue:FindFirstChild("Lotus") and workspace.Lotus3_Blue.Lotus:FindFirstChild("Primary") and workspace.Lotus3_Blue.Lotus.Primary:FindFirstChild("ClickDetector")
+fireclickdetector(workspace.Lotus3_Blue.Lotus.Primary.ClickDetector)
+]==]
+
+local BODY_GX = [==[
+task.spawn(function()
+    while true do
+        if game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("StartFade") then
+            game:GetService("Players").LocalPlayer.PlayerGui.StartFade.Enabled = false
+        end
+        if game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("Cutscene_Transition") then
+            game:GetService("Players").LocalPlayer.PlayerGui.Cutscene_Transition.Enabled = false
+        end
+        task.wait(1)
+    end
+end)
+game:GetService("ReplicatedStorage").Remotes.Cutscene.OnComplete:FireServer("Scene1")
+task.wait(3.5)
+for i = 1, 3 do
+    if workspace.Map.Lobby and workspace.Map.Lobby:FindFirstChild("Portal"..i) and workspace.Map.Lobby["Portal"..i]:FindFirstChild("Part") then
+        workspace.Map.Lobby["Portal"..i].Part.CanCollide = false
+        workspace.Map.Lobby["Portal"..i].Part.CanTouch = true
+        workspace.Map.Lobby["Portal"..i].Part.Transparency = 1
+        task.spawn(function()
+            pcall(function()
+                workspace.Map.Lobby["Portal"..i].Part:PivotTo(HumanoidRootPart.CFrame)
+            end)
+        end)
+        repeat task.wait() until workspace.Map:FindFirstChild("Challenge"..i)
+        task.wait(1)
+        if workspace.Map["Challenge"..i]:FindFirstChild("RedButton") and workspace.Map["Challenge"..i].RedButton:FindFirstChild("Button") and workspace.Map["Challenge"..i].RedButton.Button:FindFirstChild("ClickDetector") then
+            fireclickdetector(workspace.Map["Challenge"..i].RedButton.Button.ClickDetector)
+        end
+        repeat task.wait() until not workspace.Map:FindFirstChild("Challenge"..i)
+    end
+    task.wait(.5)
+end
+task.wait(.5)
+if workspace.Map.Lobby:FindFirstChild("EndPortal") and workspace.Map.Lobby.EndPortal:FindFirstChild("Portal") then
+    workspace.Map.Lobby.EndPortal.Portal.CanCollide = false
+    workspace.Map.Lobby.EndPortal.Portal.CanTouch = true
+    workspace.Map.Lobby.EndPortal.Portal.Transparency = 1
+    task.spawn(function()
+        pcall(function()
+            workspace.Map.Lobby.EndPortal.Portal:PivotTo(HumanoidRootPart.CFrame)
+        end)
+    end)
+end
+repeat task.wait(.05) until HumanoidRootPart.Anchored == true
+task.wait(2)
+game:GetService("TeleportService"):Teleport(6403373529)
+]==]
+
+local BODY_CONKER = [==[
+for i = 1, 10 do
+    game:GetService("ReplicatedStorage").Remotes.Dialogue.FinishedNPCDialogue:FireServer(true)
+    task.wait(.05)
+end
+repeat task.wait(.05) until workspace.Map.Props.BasketCollection.Basket:FindFirstChildWhichIsA("ClickDetector")
+repeat task.wait(.222) pcall(fireclickdetector, workspace.Map.Props.BasketCollection.Basket:FindFirstChildWhichIsA("ClickDetector")) until Character:FindFirstChildWhichIsA("Tool")
+local NoclipParts = {}
+local Noclipping = nil
+local Clip = true
+local Noclip = function(state)
+    if Noclipping then
+        Noclipping:Disconnect()
+        Noclipping = nil
+    end
+    Clip = not state
+    if state then
+        Noclipping = game:GetService("RunService").Stepped:Connect(function()
+            if Clip == false and Character ~= nil then
+                for _, child in pairs(Character:GetDescendants()) do
+                    if child:IsA("BasePart") and child.CanCollide == true then
+                        child.CanCollide = false
+                        NoclipParts[child] = true
+                    end
+                end
+            end
+        end)
+    else
+        for part in pairs(NoclipParts) do
+            if part.Parent then
+                part.CanCollide = true
+            end
+        end
+        NoclipParts = {}
+    end
+end
+Noclip(true)
+local ConkerSpawned = false
+task.spawn(function()
+    while true do
+        if ConkerSpawned == true then
+            HumanoidRootPart:PivotTo(workspace.Map.CoreAssets.Bowl.bowl.CFrame * CFrame.new(0, 5, 0))
+            task.wait()
+        else
+            HumanoidRootPart:PivotTo(workspace.Map.CoreAssets.Bowl.bowl.CFrame * CFrame.new(math.random(1, 20), math.random(1, 20), math.random(1, 20)))
+            task.wait(.1)
+        end
+    end
+end)
+workspace.ChildAdded:Connect(function(c)
+    if c.Name == "Conker" then
+        ConkerSpawned = true
+        pcall(function()
+            for i = 1, 100 do
+                c:PivotTo(HumanoidRootPart.CFrame)
+                task.wait()
+            end
+        end)
+        task.delay(.3, function()
+            fireproximityprompt(workspace.Map.CoreAssets.Bowl.ProximityPrompt)
+        end)
+    end
+end)
+task.spawn(function()
+    while true do
+        if LocalPlayer.Backpack:FindFirstChildWhichIsA("Tool") then
+            LocalPlayer.Backpack:FindFirstChildWhichIsA("Tool").Parent = Character
+            task.wait()
+        end
+        Character:FindFirstChildWhichIsA("Tool"):Activate()
+        game:GetService("ReplicatedStorage").Remotes.tool.use:FireServer("slap")
+        for i, v in next, workspace.NPCs:GetChildren() do
+            if v and v:FindFirstChild("HumanoidRootPart") then
+                game:GetService("ReplicatedStorage").Remotes.tool.hit:FireServer("slap", { Instance = v.HumanoidRootPart })
+            end
+        end
+        task.wait(.133)
+    end
+end)
+]==]
+
+local BODY_SAND = [==[
+local NoclipParts = {}
+local Noclipping = nil
+local Clip = true
+local Noclip = function(state)
+    if Noclipping then
+        Noclipping:Disconnect()
+        Noclipping = nil
+    end
+    Clip = not state
+    if state then
+        Noclipping = game:GetService("RunService").Stepped:Connect(function()
+            if Clip == false and Character ~= nil then
+                for _, child in pairs(Character:GetDescendants()) do
+                    if child:IsA("BasePart") and child.CanCollide == true then
+                        child.CanCollide = false
+                        NoclipParts[child] = true
+                    end
+                end
+            end
+        end)
+    else
+        for part in pairs(NoclipParts) do
+            if part.Parent then
+                part.CanCollide = true
+            end
+        end
+        NoclipParts = {}
+    end
+end
+Noclip(true)
+task.spawn(function()
+    while true do
+        game:GetService("ReplicatedStorage").Modules.Common.Dialogue.Remotes.ResondToDialogue:FireServer(0)
+        task.wait(.1)
+    end
+end)
+task.spawn(function()
+    while true do
+        HumanoidRootPart:PivotTo(CFrame.new(-226, 433, 8665))
+        task.wait()
+    end
+end)
+task.spawn(function()
+    while true do
+        if game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("StartFade") then
+            game:GetService("Players").LocalPlayer.PlayerGui.StartFade.Enabled = false
+        end
+        workspace.Island["John Surfboard"].Head.DialoguePrompt.HoldDuration = 0
+        pcall(fireproximityprompt, workspace.Island["John Surfboard"].Head.DialoguePrompt)
+        task.wait(1)
+    end
+end)
+task.wait(1)
+pcall(function() game:GetService("ReplicatedStorage").Remotes.ObjectHit:Destroy() end)
+]==]
+
+local BODY_RIFTSHOT = [==[
+task.spawn(function()
+    while true do
+        HumanoidRootPart:PivotTo(CFrame.new(-260, 16, 486))
+        task.wait()
+    end
+end)
+for i = 1, 6 do
+    task.wait(.667)
+    pcall(function()
+        game:GetService("ReplicatedStorage").RemoteEvents.TargetPractice.OnComplete:FireServer()
+    end)
+end
+game:GetService("TeleportService"):Teleport(6403373529)
+]==]
+
+local BODY_EGGLER = [==[
+task.spawn(function()
+    while true do
+        HumanoidRootPart:PivotTo(CFrame.new(69, 4240, 2))
+        task.wait()
+    end
+end)
+task.spawn(function()
+    while true do
+        for i, v in pairs(workspace:GetDescendants()) do
+            if v and v.Name == "root" and v:FindFirstChildWhichIsA("TouchTransmitter") then
+                v.CanCollide = true
+                v.CanTouch = true
+                v:PivotTo(HumanoidRootPart.CFrame)
+            end
+            if v:IsA("ProximityPrompt") then
+                v.HoldDuration = 0
+                pcall(fireproximityprompt, v)
+            end
+        end
+        task.wait()
+    end
+end)
+task.spawn(function()
+    while true do
+        game:GetService("ReplicatedStorage").Common.Dialogue.Remotes.ResondToDialogue:FireServer(1)
+        game:GetService("ReplicatedStorage").Common.Dialogue.Remotes.TriggerDialogue:FireServer("AwardBadge")
+        task.wait(.111)
+    end
+end)
+game:GetService("ReplicatedStorage").Common.Dialogue.Remotes.ShowDialogue.OnClientEvent:Connect(function(a, ...)
+    if a == "Ken needs your help" then
+        task.wait(2.5)
+        game:GetService("TeleportService"):Teleport(6403373529)
+    end
+end)
+]==]
+
+local BODY_SWORD = [==[
+local bossdied = false
+task.spawn(function()
+    while true do
+        if bossdied == true then break end
+        pcall(function()
+            workspace.Map.Components.NPCs.FinalBoss.FinalBoss.Humanoid.RigType = Enum.HumanoidRigType.R15
+        end)
+        pcall(function()
+            workspace.Map.Components.NPCs.FinalBoss.FinalBoss.Humanoid.Health = 0
+        end)
+        pcall(function()
+            HumanoidRootPart:PivotTo(workspace.Map.Components.NPCs.FinalBoss.FinalBoss.HumanoidRootPart.CFrame)
+        end)
+        task.wait(.05)
+    end
+end)
+game:GetService("ReplicatedStorage").Remotes.ActivateCutscene.OnClientEvent:Connect(function(a)
+    if a == "FinalBossVictory" then
+        bossdied = true
+        task.spawn(function()
+            while true do
+                HumanoidRootPart:PivotTo(CFrame.new(-9, 846, 288))
+                task.wait()
+            end
+        end)
+        task.spawn(function()
+            while true do
+                game:GetService("ReplicatedStorage").Remotes.FinishedBossVictoryDialogue:FireServer()
+                task.wait(.1)
+            end
+        end)
+        task.spawn(function()
+            while true do
+                workspace.Map.Components.GloveIsland.ClaimGlove.ProximityPrompt.HoldDuration = 0
+                pcall(fireproximityprompt, workspace.Map.Components.GloveIsland.ClaimGlove.ProximityPrompt)
+                task.wait(1)
+            end
+        end)
+    end
+end)
+]==]
+
+local BODY_SLENDER = [==[
+if game:GetService("ReplicatedStorage"):FindFirstChild("Remotes") then
+    game:GetService("ReplicatedStorage").Remotes:Destroy()
+end
+for i, v in next, {"Trees", "1959 Fletcher Bolan (Abandoned)", "Abandoned Brick House", "Abandoned Building", "Abandoned Car 3", "Barn", "Metro Exodus Vaz 21011", "Slender"} do
+    if workspace:FindFirstChild(v) then
+        workspace[v]:Destroy()
+    end
+end
+task.wait(1)
+for i = 1, 100 do
+    for i, v in next, workspace.Pages:GetChildren() do
+        if v and v:FindFirstChild("Part") then
+            pcall(function()
+                v.Part.ProximityPrompt.Enabled = true
+                v.Part.ProximityPrompt.HoldDuration = 0
+                v.Part.ProximityPrompt.MaxActivationDistance = 13
+            end)
+            pcall(function()
+                repeat
+                    task.wait()
+                    pcall(function()
+                        HumanoidRootPart:PivotTo(v.Part.CFrame * CFrame.Angles(math.rad(-90), 0, 0))
+                    end)
+                    pcall(fireproximityprompt, v.Part.ProximityPrompt)
+                until not v or v:FindFirstChild("Part") == nil
+            end)
+            task.wait()
+        end
+        task.wait(.05)
+    end
+    task.wait(1)
+end
+]==]
+
+local BODY_AVATAR = [==[
+local GuideBossfightSettings = { ["Avatar"] = true; ["Path"] = "Hunter" }
+local TouchObject = function(object, seconds)
+    local oldobjectcancollide = object.CanCollide
+    local oldobjectcframe = object.CFrame
+    local seconds = seconds or 1/20
+    if not HumanoidRootPart then return end
+    object.CanCollide = false
+    local start = tick()
+    while tick() - start < seconds do
+        pcall(function() object:PivotTo(HumanoidRootPart.CFrame) end)
+        task.wait()
+    end
+    pcall(function() object:PivotTo(oldobjectcframe) end)
+    pcall(function() object.CanCollide = oldobjectcancollide end)
+end
+local OverrideVelocity = function()
+    pcall(function()
+        for i, v in next, Character:GetDescendants() do
+            if v and v:IsA("BasePart") then
+                v.Velocity, v.RotVelocity = Vector3.new(0, 0, 0), Vector3.new(0, 0, 0)
+            end
+        end
+    end)
+end
+local BattleStarted = false
+task.spawn(function()
+    local start = tick()
+    while tick() - start < 28 do
+        if BattleStarted == true then break end
+        if BattleStarted == false then
+            HumanoidRootPart:PivotTo(CFrame.new(3261, -70, 823))
+            task.spawn(OverrideVelocity)
+        end
+        task.wait()
+    end
+end)
+task.wait(6)
+if GuideBossfightSettings.Avatar ~= true then
+    TouchObject(workspace["the cube of life"].Part, 1)
+    TouchObject(workspace["Big Heart"], 1)
+end
+for i, v in next, workspace:GetDescendants() do
+    if v.Name == "ShackLever" and v:FindFirstChildWhichIsA("ClickDetector") then
+        pcall(function()
+            for i = 1, 10 do
+                pcall(fireclickdetector, v:FindFirstChildWhichIsA("ClickDetector"))
+                task.wait(.222)
+            end
+        end)
+    end
+end
+repeat task.wait(.05) until game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("GuideHealth") and game:GetService("Players").LocalPlayer.PlayerGui.GuideHealth.Enabled == true and workspace.Map.Components:FindFirstChild("GuideNPC")
+BattleStarted = true
+task.spawn(function()
+    repeat task.wait()
+        local start = tick()
+        local TargetCFrame = CFrame.new(math.random(400, 800), math.random(250, 300), math.random(-550, -150))
+        while tick() - start < 0.66 do
+            HumanoidRootPart:PivotTo(TargetCFrame)
+            task.spawn(OverrideVelocity)
+            task.wait()
+        end
+    until BattleStarted == false
+end)
+local NetworkRemote = nil
+task.spawn(function()
+    while true do
+        if LocalPlayer.Backpack:FindFirstChildWhichIsA("Tool") then
+            LocalPlayer.Backpack:FindFirstChildWhichIsA("Tool").Parent = Character
+            task.wait()
+        end
+        if Character:FindFirstChildWhichIsA("Tool") then
+            Character:FindFirstChildWhichIsA("Tool"):Activate()
+        end
+        task.wait(.1777)
+    end
+end)
+task.spawn(function()
+    while true do
+        if NetworkRemote == nil and Character:FindFirstChildWhichIsA("Tool") then
+            NetworkRemote = Character:FindFirstChildWhichIsA("Tool"):WaitForChild("Network", 3600)
+        end
+        if GuideBossfightSettings.Path == "Relude" then
+            game:GetService("ReplicatedStorage").Remotes.Data.AnswerInCutscene:FireServer("Spare")
+        elseif GuideBossfightSettings.Path == "Hunter" then
+            game:GetService("ReplicatedStorage").Remotes.Data.AnswerInCutscene:FireServer("Eliminate")
+        end
+        for i, v in next, workspace:GetChildren() do
+            if v and v.Name ~= LocalPlayer.Name and (v.Name == "TrackGloveMissile" or v.Name == "GuideNPC" or v.Name == "ReplicaNPC" or v.Name == "golem") and NetworkRemote ~= nil then
+                if v:FindFirstChild("HumanoidRootPart") then
+                    NetworkRemote:FireServer("Hit", v.HumanoidRootPart)
+                elseif v:FindFirstChild("Hitbox") then
+                    NetworkRemote:FireServer("Hit", v.Hitbox)
+                else
+                    NetworkRemote:FireServer("Hit", v)
+                end
+            end
+        end
+        if game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("FadeToBlackEffect") then
+            game:GetService("Players").LocalPlayer.PlayerGui.FadeToBlackEffect.Enabled = false
+        end
+        task.wait(.1)
+    end
+end)
+game:GetService("ReplicatedStorage").Remotes.Visuals.EndCutsceneIdle.OnClientEvent:Connect(function()
+    task.wait(2)
+    game:GetService("TeleportService"):Teleport(6403373529)
+end)
+]==]
+
+local function getDoorkeeper()
+    return autoGet(125845699717230, BODY_DOORKEEPER)()
+end
+
+local function getLotus()
+    return autoGet(93981091811742, BODY_LOTUS)()
+end
+
+local function getGX()
+    return autoGet(77283826005207, BODY_GX)()
+end
+
+local function getConker()
+    return autoGet(101113181694564, BODY_CONKER)()
+end
+
+local function getSand()
+    return autoGet(122902713960550, BODY_SAND)()
+end
+
+local function getRiftshot()
+    return autoGet(7234087065, BODY_RIFTSHOT)()
+end
+
+local function getEggler()
+    local okData, data = pcall(function()
+        return game:GetService("HttpService"):JSONDecode(ReplicatedStorage.PlayerData[LocalPlayer.Name].BadgeQuestProgress.Value)
+    end)
+    if okData and type(data) == "table" and data._questChainEasterHunter then
+        local q = data._questChainEasterHunter
+        if q.completed == true and data._questChainMysteriousNote and data._questChainMysteriousNote.rewarded == false then
+            fireNetwork("CollectBadgeQuestReward", "_questChainEasterHunter")
+            task.wait(1)
+        elseif q.completed == false then
+            fireNetwork("ActivateBadgeQuest", "_questChainEasterHunter")
+            local t = tick()
+            repeat
+                task.wait(0.05)
+            until workspace:FindFirstChild("EasterHuntEggs") or tick() - t > 10
+            local eggs = workspace:FindFirstChild("EasterHuntEggs")
+            if eggs then
+                local t2 = tick()
+                repeat
+                    task.wait(0.05)
+                    local hrp = LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart")
+                    local list = workspace:FindFirstChild("EasterHuntEggs")
+                    if list and #list:GetChildren() > 0 and hrp then
+                        for _, v in ipairs(list:GetChildren()) do
+                            if v:IsA("BasePart") then
+                                v.CanCollide = false
+                                v.Transparency = 1
+                                v.CFrame = hrp.CFrame
+                            end
+                        end
+                    end
+                until not workspace:FindFirstChild("EasterHuntEggs") or #workspace.EasterHuntEggs:GetChildren() == 0 or tick() - t2 > 25
+                task.wait()
+                fireNetwork("CollectBadgeQuestReward", "_questChainEasterHunter")
+                task.wait(1)
+            end
+        end
+    end
+    if not queueBody(129665246576996, BODY_EGGLER) then
+        error("executor lacks queue_on_teleport; cannot run the Eggler follow-up", 0)
+    end
+    task.spawn(function()
+        while alive do
+            local room = workspace:FindFirstChild("BountyHunterRoom")
+            local eggTp = room and room:FindFirstChild("EggTeleport")
+            if eggTp then
+                local cd = eggTp:FindFirstChild("ClickDetector")
+                if cd then
+                    pcall(fireclickdetector, cd)
+                end
+            end
+            task.wait(0.111)
+            pcall(function()
+                ReplicatedStorage.FriendInviteOption:FireServer(false)
+            end)
+            task.wait(0.111)
+        end
+    end)
+    return "Getting Eggler - clicking EggTeleport, follow-up queued"
+end
+
+local function getSlender()
+    local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
+    if char:FindFirstChild("entered") then
+        error("use this in the lobby, not in the arena", 0)
+    end
+    local okData, data = pcall(function()
+        return game:GetService("HttpService"):JSONDecode(ReplicatedStorage.PlayerData[LocalPlayer.Name].BadgeQuestProgress.Value)
+    end)
+    if not okData or type(data) ~= "table" or not data._questChainMysteriousNote then
+        error("could not read BadgeQuestProgress", 0)
+    end
+    local q = data._questChainMysteriousNote
+    if q.completed == true and q.rewarded == false then
+        fireNetwork("CollectBadgeQuestReward", "_questChainMysteriousNote")
+    elseif q.completed == false then
+        local stats = LocalPlayer:FindFirstChild("leaderstats")
+        local gloves = require(ReplicatedStorage.Common.Gloves)
+        if stats and stats:FindFirstChild("Glove") and stats.Glove.Value ~= "Pocket" and stats:FindFirstChild("Slaps") and stats.Slaps.Value > (gloves.Pocket.SlapRequirement - 1) then
+            selectGlove("Pocket")
+        end
+        fireNetwork("ActivateBadgeQuest", "_questChainMysteriousNote")
+        local lobby = workspace:FindFirstChild("Lobby")
+        if not lobby then
+            error("lobby not found", 0)
+        end
+        enterArena(lobby:FindFirstChild("Teleport2") or lobby:FindFirstChild("Teleport1"))
+        local fake = workspace:FindFirstChild("Meshes/mr president glove", true)
+        if fake then
+            fake.Name = "Mesh"
+        end
+        task.wait(0.1)
+        local hrp = char:WaitForChild("HumanoidRootPart")
+        ReplicatedStorage.GeneralAbility:FireServer(hrp.CFrame)
+        local t = tick()
+        repeat
+            task.wait(0.05)
+            fake = workspace:FindFirstChild("Meshes/mr president glove", true)
+        until (fake and fake.Parent.Parent:FindFirstChildWhichIsA("ProximityPrompt")) or tick() - t > 20
+        if not fake then
+            error("Pocket room did not spawn - make sure you have Pocket", 0)
+        end
+        teleportToPosition(fake.Parent.CFrame * CFrame.new(0, 3, 0), 2)
+        local prompt = fake.Parent.Parent:FindFirstChildWhichIsA("ProximityPrompt")
+        if prompt then
+            prompt.MaxActivationDistance = 13
+            fireproximityprompt(prompt)
+        end
+        local t2 = tick()
+        repeat
+            task.wait(0.05)
+        until (char:FindFirstChild("isInArena") and char.isInArena.Value == false) or (char:FindFirstChild("Humanoid") and char.Humanoid.Health == 0) or tick() - t2 > 18
+        if char:FindFirstChild("Humanoid") and char.Humanoid.Health == 0 then
+            error("died inside the Pocket room - run it again", 0)
+        end
+        task.wait(1.5)
+        local room = workspace:FindFirstChild(tostring(char:GetAttribute("InPocket")) .. "'s Room", true)
+        if not room then
+            error("Pocket room not found after entering", 0)
+        end
+        fireclickdetector(room.PocketKeypad.Buttons.Reset.ClickDetector)
+        task.wait(0.334)
+        for d in tostring(LocalPlayer:GetAttribute("MysteriousHiddenCode")):gmatch("%d") do
+            fireclickdetector(room.PocketKeypad.Buttons[tostring(d)].ClickDetector)
+            task.wait(0.334)
+        end
+        fireclickdetector(room.PocketKeypad.Buttons.Enter.ClickDetector)
+        local t3 = tick()
+        repeat
+            task.wait(0.05)
+        until LocalPlayer:GetAttribute("EnteredSlendermanCode") == true or tick() - t3 > 12 or (char:FindFirstChild("Humanoid") and char.Humanoid.Health == 0)
+        ReplicatedStorage.Remotes.FoundSlenderPage:FireServer()
+        task.wait()
+        fireNetwork("CollectBadgeQuestReward", "_questChainMysteriousNote")
+    end
+    task.wait()
+    if not queueBody(132277598079047, BODY_SLENDER) then
+        error("executor lacks queue_on_teleport; cannot run the Slender pages follow-up", 0)
+    end
+    ReplicatedStorage.Remotes.SlendermanObtainmentTeleport:FireServer()
+    return "Queued page collection and teleporting to the Slender place..."
+end
+
+local function getSwordfighter()
+    if not queueBody(117232463555132, BODY_SWORD) then
+        error("executor lacks queue_on_teleport; cannot run the Swordfighter follow-up", 0)
+    end
+    selectGlove("Retro")
+    teleportToPosition(CFrame.new(317, 40, 197), 2)
+    local t = tick()
+    repeat
+        task.wait(0.5)
+        pcall(function()
+            ReplicatedStorage.RetroAbility:FireServer("Ban Hammer")
+        end)
+        local ring = false
+        pcall(function()
+            ring = workspace.Arena.CannonIsland["Cannon Island [OLD]"].Model.Towers:FindFirstChild("Ring of Fire") ~= nil
+        end)
+    until ring or tick() - t > 20 or not alive
+    teleportToPosition(CFrame.new(310, 34, 191), 2)
+    return "Ring of Fire spawned - follow-up queued for the boss place"
+end
+
+local function getAvatar()
+    if not queueBody(18550498098, BODY_AVATAR) then
+        error("executor lacks queue_on_teleport; cannot run the Avatar bossfight follow-up", 0)
+    end
+    task.spawn(function()
+        while alive do
+            local room = workspace:FindFirstChild("BountyHunterRoom")
+            local hitbox
+            if room and room:FindFirstChild("Build") then
+                local build = room.Build:FindFirstChild("Meshes/boxshadow_Cube.005", true)
+                if build then
+                    local okc, ready = pcall(function()
+                        return build.Counter.SurfaceGui.TextLabel.Text == "1"
+                            and build.PlayerCounter.SurfaceGui.TextLabel.Text == "0/4 Hunters"
+                    end)
+                    if okc and ready then
+                        hitbox = build:FindFirstChild("Hitbox")
+                    end
+                end
+            end
+            if hitbox then
+                local char = LocalPlayer.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                if hrp then
+                    local old = hitbox.CanCollide
+                    local oldcf = hitbox.CFrame
+                    hitbox.CanCollide = false
+                    local t = tick()
+                    while tick() - t < 0.05 do
+                        pcall(function()
+                            hitbox:PivotTo(hrp.CFrame)
+                        end)
+                        task.wait()
+                    end
+                    pcall(function()
+                        hitbox:PivotTo(oldcf)
+                    end)
+                    hitbox.CanCollide = old
+                end
+                break
+            end
+            task.wait(0.25)
+        end
+    end)
+    return "Avatar fight queued - head to the Bounty Hunter room"
+end
+
 local function runCamera()
-    local RS = game:GetService("ReplicatedStorage")
     local VIM = game:GetService("VirtualInputManager")
     local player = Players.LocalPlayer
     local char = player.Character or player.CharacterAdded:Wait()
     local hrp = char:WaitForChild("HumanoidRootPart")
     local humanoid = char:WaitForChild("Humanoid")
-    local camRemotes = RS.Assets.Obtainments.Camera.Remotes
+    local camRemotes = ReplicatedStorage.Assets.Obtainments.Camera.Remotes
     local isPhotoValid = camRemotes.IsPhotoValid
 
     local function tp(pos)
@@ -219,18 +1149,18 @@ end
 local glovesEntries = {
     {
         name = "get eggler",
-        info = "for eggler after u executed the script u get all of the eggs after that rejoin and after rejoining u need to collect the quest easter egg hunter from the hitman after u do that behind hitman theres a room go there and press the egg what has a dog face",
-        run = url("https://pastefy.app/Fi5D2Me6/raw"),
+        info = "queues the Eggler follow-up, activates the Easter Hunter quest, hoovers up the eggs, and clicks the EggTeleport.",
+        run = getEggler,
     },
     {
         name = "get g-x",
-        info = "get g-x glove with only 1 click! (you get teleported)",
-        run = url("https://pastefy.app/hy4al8Ya/raw"),
+        info = "teleports you to the OperaGX obtainment place and auto-runs the portal + challenge sequence.",
+        run = getGX,
     },
     {
         name = "get doorkeeper",
-        info = "get doorkeeper with only 1 click too! (you also get teleported)",
-        run = url("https://pastefy.app/zbj5RgPl/raw"),
+        info = "teleports you to the Doorkeeper obtainment place and auto-opens every door. Needs queue_on_teleport.",
+        run = getDoorkeeper,
     },
     {
         name = "get recall",
@@ -239,8 +1169,8 @@ local glovesEntries = {
     },
     {
         name = "get lotus",
-        info = "get lotus with 1 click! (u get teleported)",
-        run = url("https://pastefy.app/Ds8bqkE9/raw"),
+        info = "teleports you to the Lotus place and auto-completes all five lotus challenges.",
+        run = getLotus,
     },
     {
         name = "get camera",
@@ -249,23 +1179,18 @@ local glovesEntries = {
     },
     {
         name = "get conker",
-        info = "get conker with 1 click (you get teleported)",
-        run = url("https://pastefy.app/gU2Xz1Uf/raw"),
+        info = "teleports you to Conker's place and runs the full basket + Conker catch routine.",
+        run = getConker,
     },
     {
         name = "get sand",
-        info = "get sand with 1 click! (you get teleported)",
-        run = url("https://pastefy.app/9w8Ijv04/raw", true),
+        info = "teleports you to the Sand place and runs the dialogue-prompt routine with noclip.",
+        run = getSand,
     },
     {
         name = "get riftshot",
-        info = "go to brazill portal and then execute the script",
-        run = function()
-            local char = LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()
-            char.HumanoidRootPart.CFrame = CFrame.new(-260, 16, 477)
-            task.wait()
-            game:GetService("ReplicatedStorage").RemoteEvents.TargetPractice.OnComplete:FireServer()
-        end,
+        info = "teleports you to Barzil, fires the TargetPractice completion remote six times, then sends you back to Slap Battles.",
+        run = getRiftshot,
     },
     {
         name = "get plate glove",
@@ -279,8 +1204,8 @@ local glovesEntries = {
     },
     {
         name = "get avatar",
-        info = "youll need to be in the",
-        run = url("https://pastefy.app/Dl7q2Etq/raw"),
+        info = "queues the Guide bossfight routine (Hunter path), then waits on the Bounty Hunter room and triggers the hitbox when the slot is free.",
+        run = getAvatar,
     },
     {
         name = "get scythe",
@@ -308,23 +1233,23 @@ local glovesEntries = {
     },
     {
         name = "get mortis",
-        info = "execute it in the bossfight",
-        run = url("https://pastefy.app/vGeCzh9G/raw"),
+        info = "execute it in the bossfight (swapped off the dead pastefy link to a live GitHub source)",
+        run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/InstantMortis"),
     },
     {
         name = "get penguin",
-        info = "after executing the script it will teleport u in a room full of portals go inside of one and then execute the script",
+        info = "after executing the script it will teleport u in a room full of portals go inside of one and then execute the script. pastefy is dead, so this one routes through a text proxy when the executor supports request.",
         run = url("https://pastefy.app/VMItZWRo/raw"),
     },
     {
         name = "get slender",
-        info = "you need 26k slaps to get that glove",
-        run = url("https://pastefy.app/4fVIZ4LM/raw"),
+        info = "runs the full Mysterious Note quest in the lobby (needs Pocket), submits the code, then queues page collection in the Slender place.",
+        run = getSlender,
     },
     {
         name = "get swordfighter",
-        info = "you need retro to get swordfighter glove",
-        run = url("https://pastefy.app/vdeEnvpe/raw"),
+        info = "queues the Retro bossfight routine, equips Retro, fires Ban Hammer until Ring of Fire spawns, then finishes in the boss place.",
+        run = getSwordfighter,
     },
     {
         name = "get metaverse",
@@ -348,8 +1273,8 @@ local glovesEntries = {
     },
     {
         name = "get reflect",
-        info = "You need to have ended 4 others hitman tasks and reedem the shatered mirror task, then go to the reflect place and then execute it",
-        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/reflect.lua"),
+        info = "swapped off the dead pastefy-backed script to a live GitHub source",
+        run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/InstantReflect"),
     },
     {
         name = "get car keys",
@@ -418,48 +1343,62 @@ local badgesEntries = {
 
 --// LAYOUT CONSTANTS
 
-local W = isMobile and 360 or 660
-local H = isMobile and 560 or 480
-local HEADER_H = isMobile and 50 or 56
-local PAD = isMobile and 12 or 14
+local W = isMobile and 372 or 690
+local H = isMobile and 596 or 506
+local HEADER_H = isMobile and 52 or 60
+local PAD = isMobile and 12 or 16
 local SIDEBAR_W = 132
-local CONTENT_X = isMobile and PAD or (PAD + SIDEBAR_W + 12)
+local CONTENT_X = isMobile and PAD or (PAD + SIDEBAR_W + 16)
 local CONTENT_W = W - CONTENT_X - PAD
-local CONTENT_Y = isMobile and (HEADER_H + 42) or (HEADER_H + 8)
-local CONTENT_H = H - CONTENT_Y - 34
+local CONTENT_Y = isMobile and (HEADER_H + 46) or (HEADER_H + 14)
+local CONTENT_H = H - CONTENT_Y - 38
 local COLS = isMobile and 2 or 3
 local ROWS = 4
 local GAP = isMobile and 8 or 10
-local ITEM_H = isMobile and 42 or 44
+local ITEM_H = isMobile and 42 or 46
 local itemW = math.floor((CONTENT_W - GAP * (COLS - 1)) / COLS)
 local gridH = ROWS * ITEM_H + (ROWS - 1) * GAP
 local perPage = COLS * ROWS
-local SEARCH_H = isMobile and 32 or 34
-local PAGER_H = 30
+local SEARCH_H = isMobile and 32 or 36
+local PAGER_H = 32
 
 --// GUI ROOT
 
-local gui = Instance.new("ScreenGui")
-gui.Name = "GloveGiver5000"
-gui.ResetOnSpawn = false
-gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-gui.DisplayOrder = 50
-gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+local gui = mk("ScreenGui", {
+    Name = "GloveGiver5000",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    DisplayOrder = 50,
+}, LocalPlayer:WaitForChild("PlayerGui"))
 
-local window = Instance.new("Frame")
-window.Name = "Window"
-window.Size = UDim2.fromOffset(W, H)
-window.Position = UDim2.fromScale(0.5, 0.5)
-window.AnchorPoint = Vector2.new(0.5, 0.5)
-window.BackgroundColor3 = C.panel
-window.BorderSizePixel = 0
-window.ClipsDescendants = true
-window.Parent = gui
-addCorner(window, 16)
-addStroke(window, C.accent, 1.5, 0.35)
+local window = mk("Frame", {
+    Name = "Window",
+    Size = UDim2.fromOffset(W, H),
+    Position = UDim2.fromScale(0.5, 0.5),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = C.panel,
+    BorderSizePixel = 0,
+    ClipsDescendants = true,
+}, gui)
+corner(window, 18)
+stroke(window, C.accent, 1.5, 0.45)
 
-local uiScale = Instance.new("UIScale")
-uiScale.Parent = gui
+local topAccent = mk("Frame", {
+    Size = UDim2.new(1, 0, 0, 3),
+    Position = UDim2.fromOffset(0, 0),
+    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BorderSizePixel = 0,
+    ZIndex = 3,
+}, window)
+mk("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, C.accent),
+        ColorSequenceKeypoint.new(0.5, C.accent2),
+        ColorSequenceKeypoint.new(1, C.accent),
+    }),
+}, topAccent)
+
+local uiScale = mk("UIScale", {}, gui)
 
 local function fitScale()
     local cam = workspace.CurrentCamera
@@ -467,108 +1406,157 @@ local function fitScale()
         return
     end
     local vp = cam.ViewportSize
-    local s = math.min(1, (vp.X - 12) / W, (vp.Y - 12) / H)
-    uiScale.Scale = math.clamp(s, 0.55, 1)
+    local s = math.min(1, (vp.X - 10) / W, (vp.Y - 10) / H)
+    uiScale.Scale = math.clamp(s, 0.5, 1)
 end
 fitScale()
 if workspace.CurrentCamera then
     track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScale))
 end
 
---// HEADER + CONTROLS
+--// HEADER
 
-local header = Instance.new("Frame")
-header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, HEADER_H)
-header.Position = UDim2.fromOffset(0, 0)
-header.BackgroundTransparency = 1
-header.Parent = window
+local header = mk("Frame", {
+    Name = "Header",
+    Size = UDim2.new(1, 0, 0, HEADER_H),
+    Position = UDim2.fromOffset(0, 0),
+    BackgroundColor3 = C.panel2,
+    BorderSizePixel = 0,
+}, window)
 header.ZIndex = 2
 
-local logo = Instance.new("Frame")
-logo.Size = UDim2.fromOffset(32, 32)
-logo.Position = UDim2.fromOffset(PAD, (HEADER_H - 32) / 2)
-logo.BackgroundColor3 = C.accent
-logo.BorderSizePixel = 0
-logo.Parent = header
-logo.ZIndex = 2
-addCorner(logo, 9)
+local headerLine = mk("Frame", {
+    Size = UDim2.new(1, 0, 0, 1),
+    Position = UDim2.new(0, 0, 1, -1),
+    BackgroundColor3 = C.stroke,
+    BorderSizePixel = 0,
+    BackgroundTransparency = 0.45,
+    ZIndex = 3,
+}, header)
 
-local logoText = Instance.new("TextLabel")
-logoText.Size = UDim2.fromScale(1, 1)
-logoText.BackgroundTransparency = 1
-logoText.Text = "GG"
-logoText.TextColor3 = C.text
-logoText.Font = Enum.Font.GothamBlack
-logoText.TextSize = 13
-logoText.Parent = logo
-logoText.ZIndex = 3
+local logo = mk("Frame", {
+    Size = UDim2.fromOffset(34, 34),
+    Position = UDim2.fromOffset(PAD, (HEADER_H - 34) / 2),
+    BackgroundColor3 = C.accent,
+    BorderSizePixel = 0,
+}, header)
+logo.ZIndex = 3
+corner(logo, 10)
+mk("UIGradient", {
+    Rotation = 45,
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, C.accent),
+        ColorSequenceKeypoint.new(1, C.accent2),
+    }),
+}, logo)
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -(PAD + 42 + 76), 0, 22)
-title.Position = UDim2.fromOffset(PAD + 42, isMobile and 5 or 7)
-title.BackgroundTransparency = 1
-title.Text = "GLOVE GIVER 5000"
-title.TextColor3 = C.accent
-title.Font = Enum.Font.GothamBlack
-title.TextSize = isMobile and 15 or 19
-title.TextXAlignment = Enum.TextXAlignment.Left
-title.Parent = header
-title.ZIndex = 2
+local logoText = mk("TextLabel", {
+    Size = UDim2.fromScale(1, 1),
+    BackgroundTransparency = 1,
+    Text = "GG",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBlack,
+    TextSize = 14,
+}, logo)
+logoText.ZIndex = 4
 
-local subtitle = Instance.new("TextLabel")
-subtitle.Size = UDim2.new(1, -(PAD + 42 + 76), 0, 14)
-subtitle.Position = UDim2.fromOffset(PAD + 42, isMobile and 27 or 29)
-subtitle.BackgroundTransparency = 1
-subtitle.Text = "GUI made by HAXAREBEST2  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badge scripts"
-subtitle.TextColor3 = C.muted
-subtitle.Font = Enum.Font.Gotham
-subtitle.TextSize = isMobile and 10 or 11
-subtitle.TextXAlignment = Enum.TextXAlignment.Left
-subtitle.TextTruncate = Enum.TextTruncate.AtEnd
-subtitle.Parent = header
-subtitle.ZIndex = 2
+local title = mk("TextLabel", {
+    Size = UDim2.new(1, -(PAD + 44 + 150), 0, 22),
+    Position = UDim2.fromOffset(PAD + 44, isMobile and 5 or 8),
+    BackgroundTransparency = 1,
+    Text = "GLOVE GIVER 5000",
+    TextColor3 = C.accent,
+    Font = Enum.Font.GothamBlack,
+    TextSize = isMobile and 14 or 19,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+title.ZIndex = 3
 
-local controls = Instance.new("Frame")
-controls.Size = UDim2.fromOffset(60, 28)
-controls.Position = UDim2.new(1, -PAD, 0, (HEADER_H - 28) / 2)
-controls.AnchorPoint = Vector2.new(1, 0)
-controls.BackgroundTransparency = 1
-controls.Parent = window
-controls.ZIndex = 10
+local subtitle = mk("TextLabel", {
+    Size = UDim2.new(1, -(PAD + 44 + 150), 0, 14),
+    Position = UDim2.fromOffset(PAD + 44, isMobile and 27 or 31),
+    BackgroundTransparency = 1,
+    Text = "v3  ·  HAXAREBEST2  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges",
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = isMobile and 9 or 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+}, header)
+subtitle.ZIndex = 3
 
-local function controlButton(text, x)
-    local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(26, 26)
-    b.Position = UDim2.fromOffset(x, 1)
-    b.BackgroundColor3 = C.card
-    b.Text = text
-    b.TextColor3 = C.muted
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 16
-    b.AutoButtonColor = false
-    b.Parent = controls
-    b.ZIndex = 11
-    addCorner(b, 7)
+local controls = mk("Frame", {
+    Size = UDim2.fromOffset(140, 28),
+    Position = UDim2.new(1, -PAD, 0, (HEADER_H - 28) / 2),
+    AnchorPoint = Vector2.new(1, 0),
+    BackgroundTransparency = 1,
+}, window)
+controls.ZIndex = 12
+
+local function headerButton(text, x, w, bg, fg)
+    local b = mk("TextButton", {
+        Size = UDim2.fromOffset(w, 28),
+        Position = UDim2.fromOffset(x, 0),
+        BackgroundColor3 = bg or C.card,
+        Text = text,
+        TextColor3 = fg or C.muted,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        AutoButtonColor = false,
+    }, controls)
+    b.ZIndex = 13
+    corner(b, 8)
+    stroke(b, C.stroke, 1, 0.5)
     return b
 end
 
-local minBtn = controlButton("–", 0)
-local closeBtn = controlButton("×", 32)
+local minBtn = headerButton("–", 0, 28, C.card, C.muted)
+local unloadBtn = headerButton("Unload", 34, 70, Color3.fromRGB(74, 30, 42), C.danger)
+local closeBtn = headerButton("×", 110, 28, C.card, C.muted)
 
---// FOOTER STATUS
+for _, b in ipairs({ minBtn, unloadBtn, closeBtn }) do
+    b.MouseEnter:Connect(function()
+        TweenService:Create(b, TweenInfo.new(0.1), { BackgroundColor3 = C.cardHover }):Play()
+    end)
+    b.MouseLeave:Connect(function()
+        local base = (b == unloadBtn) and Color3.fromRGB(74, 30, 42) or C.card
+        TweenService:Create(b, TweenInfo.new(0.1), { BackgroundColor3 = base }):Play()
+    end)
+end
 
-local statusLabel = Instance.new("TextLabel")
-statusLabel.Size = UDim2.fromOffset(W - PAD * 2, 22)
-statusLabel.Position = UDim2.fromOffset(PAD, H - 28)
-statusLabel.BackgroundTransparency = 1
-statusLabel.Text = "Ready"
-statusLabel.TextColor3 = C.muted
-statusLabel.Font = Enum.Font.Gotham
-statusLabel.TextSize = isMobile and 11 or 12
-statusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-statusLabel.TextXAlignment = Enum.TextXAlignment.Center
-statusLabel.Parent = window
+--// FOOTER
+
+local statusDot = mk("Frame", {
+    Size = UDim2.fromOffset(7, 7),
+    Position = UDim2.fromOffset(PAD, H - 19),
+    BackgroundColor3 = C.muted,
+    BorderSizePixel = 0,
+}, window)
+corner(statusDot, 4)
+
+local statusLabel = mk("TextLabel", {
+    Size = UDim2.new(1, -(PAD * 2 + 190), 0, 20),
+    Position = UDim2.fromOffset(PAD + 14, H - 26),
+    BackgroundTransparency = 1,
+    Text = "Ready",
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = isMobile and 10 or 12,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, window)
+
+local hintLabel = mk("TextLabel", {
+    Size = UDim2.fromOffset(170, 20),
+    Position = UDim2.new(1, -PAD, 0, H - 26),
+    AnchorPoint = Vector2.new(1, 0),
+    BackgroundTransparency = 1,
+    Text = isMobile and "tap i for info" or "1-4 tabs  ·  ←/→ pages",
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Right,
+}, window)
 
 local statusSeq = 0
 local function setStatus(msg, color)
@@ -576,16 +1564,18 @@ local function setStatus(msg, color)
     local seq = statusSeq
     statusLabel.Text = msg
     statusLabel.TextColor3 = color or C.muted
+    statusDot.BackgroundColor3 = color or C.muted
     task.delay(6, function()
         if seq == statusSeq and statusLabel.Parent then
             statusLabel.Text = "Ready"
             statusLabel.TextColor3 = C.muted
+            statusDot.BackgroundColor3 = C.muted
         end
     end)
 end
 
 local function safeRun(entry)
-    setStatus("Running: " .. entry.name, C.muted)
+    setStatus("Running: " .. entry.name, C.accent2)
     local ok, res = pcall(entry.run)
     if not ok then
         setStatus("Error: " .. tostring(res), C.danger)
@@ -598,90 +1588,90 @@ end
 
 --// INFO MODAL
 
-local infoOverlay = Instance.new("Frame")
-infoOverlay.Name = "InfoOverlay"
-infoOverlay.Size = UDim2.fromScale(1, 1)
-infoOverlay.Position = UDim2.fromScale(0, 0)
-infoOverlay.BackgroundColor3 = Color3.fromRGB(0, 0, 0)
-infoOverlay.BackgroundTransparency = 0.5
-infoOverlay.BorderSizePixel = 0
-infoOverlay.Visible = false
-infoOverlay.Parent = gui
+local infoOverlay = mk("Frame", {
+    Name = "InfoOverlay",
+    Size = UDim2.fromScale(1, 1),
+    Position = UDim2.fromScale(0, 0),
+    BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+    BackgroundTransparency = 0.5,
+    BorderSizePixel = 0,
+    Visible = false,
+}, gui)
 infoOverlay.ZIndex = 100
 
 local cardW = isMobile and 300 or 440
 local cardH = isMobile and 300 or 310
 
-local infoCard = Instance.new("Frame")
-infoCard.Size = UDim2.fromOffset(cardW, cardH)
-infoCard.Position = UDim2.fromScale(0.5, 0.5)
-infoCard.AnchorPoint = Vector2.new(0.5, 0.5)
-infoCard.BackgroundColor3 = C.panel
-infoCard.BorderSizePixel = 0
-infoCard.Parent = infoOverlay
+local infoCard = mk("Frame", {
+    Size = UDim2.fromOffset(cardW, cardH),
+    Position = UDim2.fromScale(0.5, 0.5),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = C.panel,
+    BorderSizePixel = 0,
+}, infoOverlay)
 infoCard.ZIndex = 101
-addCorner(infoCard, 14)
-addStroke(infoCard, C.accent, 1.5, 0.35)
+corner(infoCard, 14)
+stroke(infoCard, C.accent, 1.5, 0.35)
 
-local infoCardTitle = Instance.new("TextLabel")
-infoCardTitle.Size = UDim2.new(1, -32, 0, 26)
-infoCardTitle.Position = UDim2.fromOffset(16, 12)
-infoCardTitle.BackgroundTransparency = 1
-infoCardTitle.Text = "INFO"
-infoCardTitle.TextColor3 = C.accent2
-infoCardTitle.Font = Enum.Font.GothamBold
-infoCardTitle.TextSize = isMobile and 14 or 16
-infoCardTitle.TextXAlignment = Enum.TextXAlignment.Left
-infoCardTitle.TextTruncate = Enum.TextTruncate.AtEnd
-infoCardTitle.Parent = infoCard
+local infoCardTitle = mk("TextLabel", {
+    Size = UDim2.new(1, -32, 0, 26),
+    Position = UDim2.fromOffset(16, 12),
+    BackgroundTransparency = 1,
+    Text = "INFO",
+    TextColor3 = C.accent2,
+    Font = Enum.Font.GothamBold,
+    TextSize = isMobile and 14 or 16,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+}, infoCard)
 infoCardTitle.ZIndex = 102
 
-local infoScroll = Instance.new("ScrollingFrame")
-infoScroll.Size = UDim2.new(1, -32, 1, -98)
-infoScroll.Position = UDim2.fromOffset(16, 44)
-infoScroll.BackgroundColor3 = C.card
-infoScroll.BorderSizePixel = 0
-infoScroll.ScrollBarThickness = 4
-infoScroll.ScrollBarImageColor3 = C.accent
-infoScroll.ScrollingDirection = Enum.ScrollingDirection.Y
-infoScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-infoScroll.CanvasSize = UDim2.new()
-infoScroll.Parent = infoCard
+local infoScroll = mk("ScrollingFrame", {
+    Size = UDim2.new(1, -32, 1, -98),
+    Position = UDim2.fromOffset(16, 44),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    ScrollBarImageColor3 = C.accent,
+    ScrollingDirection = Enum.ScrollingDirection.Y,
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    CanvasSize = UDim2.new(),
+}, infoCard)
 infoScroll.ZIndex = 102
-addCorner(infoScroll, 9)
+corner(infoScroll, 9)
 
-local infoPad = Instance.new("UIPadding")
-infoPad.PaddingBottom = UDim.new(0, 8)
-infoPad.Parent = infoScroll
+mk("UIPadding", {
+    PaddingBottom = UDim.new(0, 8),
+}, infoScroll)
 
-local infoText = Instance.new("TextLabel")
-infoText.Size = UDim2.new(1, -16, 0, 0)
-infoText.Position = UDim2.fromOffset(8, 8)
-infoText.AutomaticSize = Enum.AutomaticSize.Y
-infoText.BackgroundTransparency = 1
-infoText.Text = ""
-infoText.TextColor3 = C.text
-infoText.Font = Enum.Font.Gotham
-infoText.TextSize = isMobile and 12 or 14
-infoText.TextWrapped = true
-infoText.TextXAlignment = Enum.TextXAlignment.Left
-infoText.TextYAlignment = Enum.TextYAlignment.Top
-infoText.Parent = infoScroll
+local infoText = mk("TextLabel", {
+    Size = UDim2.new(1, -16, 0, 0),
+    Position = UDim2.fromOffset(8, 8),
+    AutomaticSize = Enum.AutomaticSize.Y,
+    BackgroundTransparency = 1,
+    Text = "",
+    TextColor3 = C.text,
+    Font = Enum.Font.Gotham,
+    TextSize = isMobile and 12 or 14,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, infoScroll)
 infoText.ZIndex = 103
 
-local infoClose = Instance.new("TextButton")
-infoClose.Size = UDim2.fromOffset(96, 32)
-infoClose.Position = UDim2.new(1, -16, 1, -16)
-infoClose.AnchorPoint = Vector2.new(1, 1)
-infoClose.BackgroundColor3 = C.accent
-infoClose.Text = "Got it"
-infoClose.TextColor3 = C.text
-infoClose.Font = Enum.Font.GothamBold
-infoClose.TextSize = 13
-infoClose.AutoButtonColor = false
-infoClose.Parent = infoCard
+local infoClose = mk("TextButton", {
+    Size = UDim2.fromOffset(96, 32),
+    Position = UDim2.new(1, -16, 1, -16),
+    AnchorPoint = Vector2.new(1, 1),
+    BackgroundColor3 = C.accent,
+    Text = "Got it",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 13,
+    AutoButtonColor = false,
+}, infoCard)
 infoClose.ZIndex = 103
-addCorner(infoClose, 8)
+corner(infoClose, 8)
 
 infoClose.MouseButton1Click:Connect(function()
     infoOverlay.Visible = false
@@ -706,32 +1696,45 @@ local TABS = {
 
 local tabButtons = {}
 local tabStrokes = {}
+local tabIndicators = {}
 local contentFrames = {}
 local listTabs = {}
 local activeTab = "gloves"
 local selectTab
 
 for i, tab in ipairs(TABS) do
-    local b = Instance.new("TextButton")
+    local b = mk("TextButton", {
+        BackgroundColor3 = C.card,
+        BorderSizePixel = 0,
+        Text = tab.label,
+        Font = Enum.Font.GothamBold,
+        TextSize = isMobile and 11 or 14,
+        TextColor3 = C.muted,
+        AutoButtonColor = false,
+    }, window)
     if isMobile then
         local gap = 6
         local bw = math.floor((W - PAD * 2 - gap * (#TABS - 1)) / #TABS)
         b.Size = UDim2.fromOffset(bw, 34)
-        b.Position = UDim2.fromOffset(PAD + (i - 1) * (bw + gap), HEADER_H + 4)
+        b.Position = UDim2.fromOffset(PAD + (i - 1) * (bw + gap), HEADER_H + 6)
     else
-        b.Size = UDim2.fromOffset(SIDEBAR_W, 42)
-        b.Position = UDim2.fromOffset(PAD, CONTENT_Y + (i - 1) * 50)
+        b.Size = UDim2.fromOffset(SIDEBAR_W, 46)
+        b.Position = UDim2.fromOffset(PAD, CONTENT_Y + (i - 1) * 54)
+        b.TextXAlignment = Enum.TextXAlignment.Left
+        mk("UIPadding", { PaddingLeft = UDim.new(0, 16) }, b)
     end
-    b.BackgroundColor3 = C.card
-    b.BorderSizePixel = 0
-    b.Text = tab.label
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = isMobile and 11 or 14
-    b.TextColor3 = C.muted
-    b.AutoButtonColor = false
-    b.Parent = window
-    addCorner(b, 10)
-    tabStrokes[tab.id] = addStroke(b, C.stroke, 1, 0.6)
+    corner(b, 11)
+    tabStrokes[tab.id] = stroke(b, C.stroke, 1, 0.6)
+    if not isMobile then
+        tabIndicators[tab.id] = mk("Frame", {
+            Size = UDim2.fromOffset(3, 20),
+            Position = UDim2.new(0, 6, 0.5, -10),
+            BackgroundColor3 = C.accent2,
+            BorderSizePixel = 0,
+            Visible = false,
+        }, b)
+        corner(tabIndicators[tab.id], 2)
+    end
     tabButtons[tab.id] = b
 
     b.MouseButton1Click:Connect(function()
@@ -740,72 +1743,71 @@ for i, tab in ipairs(TABS) do
         end
     end)
 
-    local f = Instance.new("Frame")
-    f.Name = "Tab_" .. tab.id
-    f.Size = UDim2.fromOffset(CONTENT_W, CONTENT_H)
-    f.Position = UDim2.fromOffset(CONTENT_X, CONTENT_Y)
-    f.BackgroundTransparency = 1
-    f.Visible = false
-    f.Parent = window
+    local f = mk("Frame", {
+        Name = "Tab_" .. tab.id,
+        Size = UDim2.fromOffset(CONTENT_W, CONTENT_H),
+        Position = UDim2.fromOffset(CONTENT_X, CONTENT_Y),
+        BackgroundTransparency = 1,
+        Visible = false,
+    }, window)
     contentFrames[tab.id] = f
 end
 
---// GENERIC LIST TAB (search + grid + pager)
+--// GENERIC LIST TAB
 
-local function createListTab(parent, list)
+local function createListTab(parent, list, placeholder)
     local state = { page = 1 }
 
-    local search = Instance.new("TextBox")
-    search.Size = UDim2.fromOffset(CONTENT_W - 74, SEARCH_H)
-    search.Position = UDim2.fromOffset(0, 0)
-    search.BackgroundColor3 = C.card
-    search.BorderSizePixel = 0
-    search.Text = ""
-    search.PlaceholderText = "Search..."
-    search.PlaceholderColor3 = C.muted
-    search.TextColor3 = C.text
-    search.TextSize = isMobile and 12 or 14
-    search.Font = Enum.Font.Gotham
-    search.TextXAlignment = Enum.TextXAlignment.Left
-    search.ClearTextOnFocus = false
-    search.Parent = parent
-    addCorner(search, 8)
-    addStroke(search, C.stroke, 1, 0.4)
+    local search = mk("TextBox", {
+        Size = UDim2.fromOffset(CONTENT_W - 78, SEARCH_H),
+        Position = UDim2.fromOffset(0, 0),
+        BackgroundColor3 = C.card,
+        BorderSizePixel = 0,
+        Text = "",
+        PlaceholderText = placeholder or "Search...",
+        PlaceholderColor3 = C.muted,
+        TextColor3 = C.text,
+        TextSize = isMobile and 12 or 14,
+        Font = Enum.Font.Gotham,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ClearTextOnFocus = false,
+    }, parent)
+    corner(search, 9)
+    stroke(search, C.stroke, 1, 0.45)
+    mk("UIPadding", {
+        PaddingLeft = UDim.new(0, 12),
+        PaddingRight = UDim.new(0, 10),
+    }, search)
 
-    local sp = Instance.new("UIPadding")
-    sp.PaddingLeft = UDim.new(0, 10)
-    sp.PaddingRight = UDim.new(0, 10)
-    sp.Parent = search
+    local pageBadge = mk("TextLabel", {
+        Size = UDim2.fromOffset(68, SEARCH_H),
+        Position = UDim2.fromOffset(CONTENT_W - 68, 0),
+        BackgroundColor3 = C.card,
+        TextColor3 = C.muted,
+        Font = Enum.Font.GothamMedium,
+        TextSize = isMobile and 12 or 13,
+        Text = "1 / 1",
+    }, parent)
+    corner(pageBadge, 9)
+    stroke(pageBadge, C.stroke, 1, 0.5)
 
-    local pageLabel = Instance.new("TextLabel")
-    pageLabel.Size = UDim2.fromOffset(64, SEARCH_H)
-    pageLabel.Position = UDim2.fromOffset(CONTENT_W - 64, 0)
-    pageLabel.BackgroundColor3 = C.card
-    pageLabel.TextColor3 = C.muted
-    pageLabel.Font = Enum.Font.GothamMedium
-    pageLabel.TextSize = isMobile and 12 or 13
-    pageLabel.Text = "1 / 1"
-    pageLabel.Parent = parent
-    addCorner(pageLabel, 8)
-    addStroke(pageLabel, C.stroke, 1, 0.5)
+    local body = mk("Frame", {
+        Name = "Body",
+        Size = UDim2.fromOffset(CONTENT_W, gridH),
+        Position = UDim2.fromOffset(0, SEARCH_H + 10),
+        BackgroundTransparency = 1,
+    }, parent)
 
-    local body = Instance.new("Frame")
-    body.Name = "Body"
-    body.Size = UDim2.fromOffset(CONTENT_W, gridH)
-    body.Position = UDim2.fromOffset(0, SEARCH_H + 8)
-    body.BackgroundTransparency = 1
-    body.Parent = parent
-
-    local emptyLabel = Instance.new("TextLabel")
-    emptyLabel.Size = UDim2.fromScale(1, 1)
-    emptyLabel.BackgroundTransparency = 1
-    emptyLabel.Text = ""
-    emptyLabel.TextColor3 = C.muted
-    emptyLabel.Font = Enum.Font.Gotham
-    emptyLabel.TextSize = isMobile and 12 or 14
-    emptyLabel.TextWrapped = true
-    emptyLabel.Visible = false
-    emptyLabel.Parent = body
+    local emptyLabel = mk("TextLabel", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+        TextColor3 = C.muted,
+        Font = Enum.Font.Gotham,
+        TextSize = isMobile and 12 or 14,
+        TextWrapped = true,
+        Visible = false,
+    }, body)
     emptyLabel.ZIndex = 2
 
     local slots = {}
@@ -813,43 +1815,43 @@ local function createListTab(parent, list)
         local col = (i - 1) % COLS
         local row = math.floor((i - 1) / COLS)
 
-        local btn = Instance.new("TextButton")
-        btn.Size = UDim2.fromOffset(itemW, ITEM_H)
-        btn.Position = UDim2.fromOffset(col * (itemW + GAP), row * (ITEM_H + GAP))
-        btn.BackgroundColor3 = C.card
-        btn.BorderSizePixel = 0
-        btn.Text = ""
-        btn.AutoButtonColor = false
-        btn.Parent = body
-        addCorner(btn, 9)
-        local st = addStroke(btn, C.stroke, 1, 0.5)
+        local btn = mk("TextButton", {
+            Size = UDim2.fromOffset(itemW, ITEM_H),
+            Position = UDim2.fromOffset(col * (itemW + GAP), row * (ITEM_H + GAP)),
+            BackgroundColor3 = C.card,
+            BorderSizePixel = 0,
+            Text = "",
+            AutoButtonColor = false,
+        }, body)
+        corner(btn, 10)
+        local st = stroke(btn, C.stroke, 1, 0.5)
 
-        local label = Instance.new("TextLabel")
-        label.Size = UDim2.new(1, -34, 1, 0)
-        label.Position = UDim2.fromOffset(10, 0)
-        label.BackgroundTransparency = 1
-        label.Text = ""
-        label.TextColor3 = C.text
-        label.Font = Enum.Font.GothamMedium
-        label.TextSize = isMobile and 12 or 13
-        label.TextXAlignment = Enum.TextXAlignment.Left
-        label.TextYAlignment = Enum.TextYAlignment.Center
-        label.TextTruncate = Enum.TextTruncate.AtEnd
-        label.Parent = btn
+        local label = mk("TextLabel", {
+            Size = UDim2.new(1, -38, 1, 0),
+            Position = UDim2.fromOffset(12, 0),
+            BackgroundTransparency = 1,
+            Text = "",
+            TextColor3 = C.text,
+            Font = Enum.Font.GothamMedium,
+            TextSize = isMobile and 12 or 13,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextYAlignment = Enum.TextYAlignment.Center,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+        }, btn)
         label.ZIndex = 2
 
-        local infoBtn = Instance.new("TextButton")
-        infoBtn.Size = UDim2.fromOffset(20, 20)
-        infoBtn.Position = UDim2.new(1, -26, 0.5, -10)
-        infoBtn.BackgroundColor3 = C.stroke
-        infoBtn.Text = "i"
-        infoBtn.TextColor3 = C.muted
-        infoBtn.Font = Enum.Font.GothamBold
-        infoBtn.TextSize = 13
-        infoBtn.AutoButtonColor = false
-        infoBtn.Parent = btn
+        local infoBtn = mk("TextButton", {
+            Size = UDim2.fromOffset(21, 21),
+            Position = UDim2.new(1, -28, 0.5, -10.5),
+            BackgroundColor3 = C.stroke,
+            Text = "i",
+            TextColor3 = C.muted,
+            Font = Enum.Font.GothamBold,
+            TextSize = 13,
+            AutoButtonColor = false,
+        }, btn)
         infoBtn.ZIndex = 3
-        addCorner(infoBtn, 6)
+        corner(infoBtn, 7)
 
         local slot = { btn = btn, label = label, info = infoBtn, stroke = st, entry = nil }
 
@@ -857,13 +1859,13 @@ local function createListTab(parent, list)
             if not slot.entry then
                 return
             end
-            TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = C.cardHover }):Play()
+            TweenService:Create(btn, TweenInfo.new(0.1), { BackgroundColor3 = C.cardHover }):Play()
             st.Color = C.accent
-            st.Transparency = 0.1
+            st.Transparency = 0.05
         end)
 
         btn.MouseLeave:Connect(function()
-            TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = C.card }):Play()
+            TweenService:Create(btn, TweenInfo.new(0.1), { BackgroundColor3 = C.card }):Play()
             st.Color = C.stroke
             st.Transparency = 0.5
         end)
@@ -898,39 +1900,39 @@ local function createListTab(parent, list)
         slots[i] = slot
     end
 
-    local pagerY = SEARCH_H + 8 + gridH + 8
+    local pagerY = SEARCH_H + 10 + gridH + 10
 
     local function pagerButton(text, x)
-        local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(78, PAGER_H)
-        b.Position = UDim2.fromOffset(x, pagerY)
-        b.BackgroundColor3 = C.card
-        b.BorderSizePixel = 0
-        b.Text = text
-        b.TextColor3 = C.text
-        b.Font = Enum.Font.GothamBold
-        b.TextSize = isMobile and 12 or 13
-        b.AutoButtonColor = false
-        b.Parent = parent
-        addCorner(b, 8)
-        addStroke(b, C.stroke, 1, 0.5)
+        local b = mk("TextButton", {
+            Size = UDim2.fromOffset(76, PAGER_H),
+            Position = UDim2.fromOffset(x, pagerY),
+            BackgroundColor3 = C.card,
+            BorderSizePixel = 0,
+            Text = text,
+            TextColor3 = C.text,
+            Font = Enum.Font.GothamBold,
+            TextSize = isMobile and 12 or 13,
+            AutoButtonColor = false,
+        }, parent)
+        corner(b, 9)
+        stroke(b, C.stroke, 1, 0.5)
         return b
     end
 
     local prevBtn = pagerButton("‹ Prev", 0)
-    local nextBtn = pagerButton("Next ›", CONTENT_W - 78)
+    local nextBtn = pagerButton("Next ›", CONTENT_W - 76)
 
-    local countLabel = Instance.new("TextLabel")
-    countLabel.Size = UDim2.fromOffset(CONTENT_W - 172, PAGER_H)
-    countLabel.Position = UDim2.fromOffset(86, pagerY)
-    countLabel.BackgroundTransparency = 1
-    countLabel.Text = ""
-    countLabel.TextColor3 = C.muted
-    countLabel.Font = Enum.Font.Gotham
-    countLabel.TextSize = isMobile and 11 or 12
-    countLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    countLabel.TextXAlignment = Enum.TextXAlignment.Center
-    countLabel.Parent = parent
+    local countLabel = mk("TextLabel", {
+        Size = UDim2.fromOffset(CONTENT_W - 172, PAGER_H),
+        Position = UDim2.fromOffset(86, pagerY),
+        BackgroundTransparency = 1,
+        Text = "",
+        TextColor3 = C.muted,
+        Font = Enum.Font.Gotham,
+        TextSize = isMobile and 11 or 12,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        TextXAlignment = Enum.TextXAlignment.Center,
+    }, parent)
 
     local function getFiltered()
         local q = search.Text:lower()
@@ -953,7 +1955,7 @@ local function createListTab(parent, list)
             state.page = pages
         end
 
-        pageLabel.Text = state.page .. " / " .. pages
+        pageBadge.Text = state.page .. " / " .. pages
         prevBtn.TextColor3 = state.page > 1 and C.text or C.muted
         nextBtn.TextColor3 = state.page < pages and C.text or C.muted
         countLabel.Text = #items .. (isMobile and " found" or (#items == 1 and " result" or " results"))
@@ -1006,67 +2008,67 @@ local function createListTab(parent, list)
     return { render = render, changePage = changePage }
 end
 
-listTabs.gloves = createListTab(contentFrames.gloves, glovesEntries)
-listTabs.badges = createListTab(contentFrames.badges, badgesEntries)
+listTabs.gloves = createListTab(contentFrames.gloves, glovesEntries, "Search gloves...")
+listTabs.badges = createListTab(contentFrames.badges, badgesEntries, "Search badges...")
 
---// TOGGLE CARD WIDGET
+--// TOGGLE CARD
 
 local function createToggleCard(parent, y, titleText, descText, defaultOn, onChange)
-    local card = Instance.new("Frame")
-    card.Size = UDim2.fromOffset(CONTENT_W, 64)
-    card.Position = UDim2.fromOffset(0, y)
-    card.BackgroundColor3 = C.card
-    card.BorderSizePixel = 0
-    card.Parent = parent
-    addCorner(card, 12)
-    addStroke(card, C.stroke, 1, 0.5)
+    local card = mk("Frame", {
+        Size = UDim2.fromOffset(CONTENT_W, 68),
+        Position = UDim2.fromOffset(0, y),
+        BackgroundColor3 = C.card,
+        BorderSizePixel = 0,
+    }, parent)
+    corner(card, 12)
+    stroke(card, C.stroke, 1, 0.5)
 
-    local t = Instance.new("TextLabel")
-    t.Size = UDim2.new(1, -78, 0, 20)
-    t.Position = UDim2.fromOffset(14, 10)
-    t.BackgroundTransparency = 1
-    t.Text = titleText
-    t.TextColor3 = C.text
-    t.Font = Enum.Font.GothamBold
-    t.TextSize = isMobile and 13 or 14
-    t.TextXAlignment = Enum.TextXAlignment.Left
-    t.Parent = card
+    local t = mk("TextLabel", {
+        Size = UDim2.new(1, -84, 0, 20),
+        Position = UDim2.fromOffset(16, 10),
+        BackgroundTransparency = 1,
+        Text = titleText,
+        TextColor3 = C.text,
+        Font = Enum.Font.GothamBold,
+        TextSize = isMobile and 13 or 14,
+        TextXAlignment = Enum.TextXAlignment.Left,
+    }, card)
 
-    local d = Instance.new("TextLabel")
-    d.Size = UDim2.new(1, -78, 0, 28)
-    d.Position = UDim2.fromOffset(14, 31)
-    d.BackgroundTransparency = 1
-    d.Text = descText
-    d.TextColor3 = C.muted
-    d.Font = Enum.Font.Gotham
-    d.TextSize = isMobile and 10 or 11
-    d.TextWrapped = true
-    d.TextXAlignment = Enum.TextXAlignment.Left
-    d.TextYAlignment = Enum.TextYAlignment.Top
-    d.Parent = card
+    local d = mk("TextLabel", {
+        Size = UDim2.new(1, -84, 0, 30),
+        Position = UDim2.fromOffset(16, 32),
+        BackgroundTransparency = 1,
+        Text = descText,
+        TextColor3 = C.muted,
+        Font = Enum.Font.Gotham,
+        TextSize = isMobile and 10 or 11,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+    }, card)
 
-    local sw = Instance.new("Frame")
-    sw.Size = UDim2.fromOffset(44, 24)
-    sw.Position = UDim2.new(1, -14, 0.5, 0)
-    sw.AnchorPoint = Vector2.new(1, 0.5)
-    sw.BackgroundColor3 = C.stroke
-    sw.BorderSizePixel = 0
-    sw.Parent = card
-    addCorner(sw, 12)
+    local sw = mk("Frame", {
+        Size = UDim2.fromOffset(44, 24),
+        Position = UDim2.new(1, -16, 0.5, 0),
+        AnchorPoint = Vector2.new(1, 0.5),
+        BackgroundColor3 = C.stroke,
+        BorderSizePixel = 0,
+    }, card)
+    corner(sw, 12)
 
-    local knob = Instance.new("Frame")
-    knob.Size = UDim2.fromOffset(18, 18)
-    knob.Position = UDim2.fromOffset(3, 3)
-    knob.BackgroundColor3 = C.text
-    knob.BorderSizePixel = 0
-    knob.Parent = sw
-    addCorner(knob, 9)
+    local knob = mk("Frame", {
+        Size = UDim2.fromOffset(18, 18),
+        Position = UDim2.fromOffset(3, 3),
+        BackgroundColor3 = C.text,
+        BorderSizePixel = 0,
+    }, sw)
+    corner(knob, 9)
 
-    local hit = Instance.new("TextButton")
-    hit.Size = UDim2.fromScale(1, 1)
-    hit.BackgroundTransparency = 1
-    hit.Text = ""
-    hit.Parent = card
+    local hit = mk("TextButton", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundTransparency = 1,
+        Text = "",
+    }, card)
     hit.ZIndex = 5
 
     local state = { on = defaultOn and true or false }
@@ -1075,8 +2077,8 @@ local function createToggleCard(parent, y, titleText, descText, defaultOn, onCha
         local targetColor = state.on and C.accent or C.stroke
         local targetPos = state.on and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
         if animate then
-            TweenService:Create(sw, TweenInfo.new(0.15), { BackgroundColor3 = targetColor }):Play()
-            TweenService:Create(knob, TweenInfo.new(0.15), { Position = targetPos }):Play()
+            TweenService:Create(sw, TweenInfo.new(0.14), { BackgroundColor3 = targetColor }):Play()
+            TweenService:Create(knob, TweenInfo.new(0.14), { Position = targetPos }):Play()
         else
             sw.BackgroundColor3 = targetColor
             knob.Position = targetPos
@@ -1099,12 +2101,18 @@ end
 --// INFINITE YIELD LOADER
 
 local function loadInfiniteYield()
-    local ok, err = pcall(function()
-        local fn = loadstring(game:HttpGet("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"))
-        if type(fn) == "function" then
-            fn()
-        end
-    end)
+    local body = fetchLua("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source")
+    local ok, err
+    if type(body) == "string" then
+        ok, err = pcall(function()
+            local fn = loadstring(body)
+            if type(fn) == "function" then
+                fn()
+            end
+        end)
+    else
+        ok, err = false, "could not download Infinite Yield"
+    end
     if ok then
         setStatus("Loaded Infinite Yield", C.success)
         return true
@@ -1124,53 +2132,49 @@ local slappleToggle = createToggleCard(
     farmFrame,
     0,
     "Auto Collect Slapples",
-    "Fires prompts and touch events at every Slapple in the map. No walking, no touching, no slapping.",
+    "Fires prompts and touch events at Slapple models. Scans a bounded slice of workspace every 1.2s so it never lags the game.",
     cfg.autoSlapple,
     function(on)
         cfg.autoSlapple = on
         if updateFarmLabel then
             updateFarmLabel()
         end
-        if on then
-            setStatus("Auto Collect Slapples: ON", C.success)
-        else
-            setStatus("Auto Collect Slapples: OFF", C.muted)
-        end
+        setStatus(on and "Auto Collect Slapples: ON" or "Auto Collect Slapples: OFF", on and C.success or C.muted)
     end
 )
 
-local farmLabel = Instance.new("TextLabel")
-farmLabel.Size = UDim2.fromOffset(CONTENT_W, 22)
-farmLabel.Position = UDim2.fromOffset(4, 74)
-farmLabel.BackgroundTransparency = 1
-farmLabel.Text = ""
-farmLabel.TextColor3 = C.accent2
-farmLabel.Font = Enum.Font.GothamMedium
-farmLabel.TextSize = isMobile and 11 or 12
-farmLabel.TextXAlignment = Enum.TextXAlignment.Left
-farmLabel.Parent = farmFrame
+local farmLabel = mk("TextLabel", {
+    Size = UDim2.fromOffset(CONTENT_W, 22),
+    Position = UDim2.fromOffset(6, 78),
+    BackgroundTransparency = 1,
+    Text = "",
+    TextColor3 = C.accent2,
+    Font = Enum.Font.GothamMedium,
+    TextSize = isMobile and 11 or 12,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, farmFrame)
 
-local farmInfo = Instance.new("Frame")
-farmInfo.Size = UDim2.fromOffset(CONTENT_W, 76)
-farmInfo.Position = UDim2.fromOffset(0, 106)
-farmInfo.BackgroundColor3 = C.card
-farmInfo.BorderSizePixel = 0
-farmInfo.Parent = farmFrame
-addCorner(farmInfo, 12)
-addStroke(farmInfo, C.stroke, 1, 0.5)
+local farmInfo = mk("Frame", {
+    Size = UDim2.fromOffset(CONTENT_W, 82),
+    Position = UDim2.fromOffset(0, 108),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+}, farmFrame)
+corner(farmInfo, 12)
+stroke(farmInfo, C.stroke, 1, 0.5)
 
-local farmInfoText = Instance.new("TextLabel")
-farmInfoText.Size = UDim2.new(1, -24, 1, -16)
-farmInfoText.Position = UDim2.fromOffset(12, 8)
-farmInfoText.BackgroundTransparency = 1
-farmInfoText.Text = "How it works: scans workspace for models named \"Slapple\", then fires any ProximityPrompt under them and fires touch begin/end events at their Glove / SlapNotifier parts against your Character's HumanoidRootPart. The server treats it as a pickup, so they collect without you moving or touching anything."
-farmInfoText.TextWrapped = true
-farmInfoText.TextXAlignment = Enum.TextXAlignment.Left
-farmInfoText.TextYAlignment = Enum.TextYAlignment.Top
-farmInfoText.TextColor3 = C.muted
-farmInfoText.Font = Enum.Font.Gotham
-farmInfoText.TextSize = isMobile and 10 or 11
-farmInfoText.Parent = farmInfo
+local farmInfoText = mk("TextLabel", {
+    Size = UDim2.new(1, -24, 1, -16),
+    Position = UDim2.fromOffset(12, 8),
+    BackgroundTransparency = 1,
+    Text = "Scans models whose name contains \"slapple\", fires any ProximityPrompt under them, and fires touch begin/end on their Glove / SlapNotifier parts against your HumanoidRootPart. The server treats it as a pickup. Scan depth is capped and throttled so the UI and game stay smooth.",
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = isMobile and 10 or 11,
+}, farmInfo)
 
 updateFarmLabel = function()
     farmLabel.Text = string.format(
@@ -1186,25 +2190,41 @@ local function collectSlapples()
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     local hits = 0
+    local visited = 0
 
-    for _, obj in ipairs(workspace:GetDescendants()) do
-        if obj:IsA("Model") and obj.Name:lower():find("slapple", 1, true) then
-            local did = false
-            for _, d in ipairs(obj:GetDescendants()) do
-                if d:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                    pcall(fireproximityprompt, d)
+    local function handleSlapple(obj)
+        local did = false
+        for _, d in ipairs(obj:GetDescendants()) do
+            if d:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
+                pcall(fireproximityprompt, d)
+                did = true
+            elseif hrp and d:IsA("BasePart") and type(firetouchinterest) == "function" then
+                local nm = d.Name:lower()
+                if nm == "glove" or nm == "slapnotifier" or nm == "slapple" or nm == "handle" then
+                    pcall(firetouchinterest, d, hrp, 0)
+                    pcall(firetouchinterest, d, hrp, 1)
                     did = true
-                elseif hrp and d:IsA("BasePart") and type(firetouchinterest) == "function" then
-                    local nm = d.Name:lower()
-                    if nm == "glove" or nm == "slapnotifier" or nm == "slapple" or nm == "handle" then
-                        pcall(firetouchinterest, d, hrp, 0)
-                        pcall(firetouchinterest, d, hrp, 1)
-                        did = true
-                    end
                 end
             end
-            if did then
-                hits += 1
+        end
+        if did then
+            hits += 1
+        end
+    end
+
+    for _, top in ipairs(workspace:GetChildren()) do
+        if visited > 2000 then
+            break
+        end
+        visited += 1
+        if top:IsA("Model") and top.Name:lower():find("slapple", 1, true) then
+            handleSlapple(top)
+        elseif top:IsA("Folder") or top:IsA("Model") then
+            for _, c in ipairs(top:GetChildren()) do
+                visited += 1
+                if c:IsA("Model") and c.Name:lower():find("slapple", 1, true) then
+                    handleSlapple(c)
+                end
             end
         end
     end
@@ -1222,7 +2242,7 @@ task.spawn(function()
             end
             updateFarmLabel()
         end
-        task.wait(0.6)
+        task.wait(1.2)
     end
 end)
 
@@ -1247,42 +2267,42 @@ local iyToggle = createToggleCard(
     end
 )
 
-local iyBtn = Instance.new("TextButton")
-iyBtn.Size = UDim2.fromOffset(CONTENT_W, 46)
-iyBtn.Position = UDim2.fromOffset(0, 74)
-iyBtn.BackgroundColor3 = C.card
-iyBtn.BorderSizePixel = 0
-iyBtn.Text = "Load Infinite Yield now"
-iyBtn.TextColor3 = C.accent2
-iyBtn.Font = Enum.Font.GothamBold
-iyBtn.TextSize = isMobile and 13 or 14
-iyBtn.AutoButtonColor = false
-iyBtn.Parent = addonsFrame
-addCorner(iyBtn, 12)
-addStroke(iyBtn, C.stroke, 1, 0.5)
+local iyBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(CONTENT_W, 46),
+    Position = UDim2.fromOffset(0, 78),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "Load Infinite Yield now",
+    TextColor3 = C.accent2,
+    Font = Enum.Font.GothamBold,
+    TextSize = isMobile and 13 or 14,
+    AutoButtonColor = false,
+}, addonsFrame)
+corner(iyBtn, 12)
+stroke(iyBtn, C.stroke, 1, 0.5)
 
 iyBtn.MouseEnter:Connect(function()
-    TweenService:Create(iyBtn, TweenInfo.new(0.12), { BackgroundColor3 = C.cardHover }):Play()
+    TweenService:Create(iyBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.cardHover }):Play()
 end)
 iyBtn.MouseLeave:Connect(function()
-    TweenService:Create(iyBtn, TweenInfo.new(0.12), { BackgroundColor3 = C.card }):Play()
+    TweenService:Create(iyBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.card }):Play()
 end)
 iyBtn.MouseButton1Click:Connect(function()
     loadInfiniteYield()
 end)
 
-local addonsInfo = Instance.new("TextLabel")
-addonsInfo.Size = UDim2.new(1, 0, 0, 40)
-addonsInfo.Position = UDim2.fromOffset(4, 130)
-addonsInfo.BackgroundTransparency = 1
-addonsInfo.Text = "Both toggles save between executions. Infinite Yield runs at https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source"
-addonsInfo.TextWrapped = true
-addonsInfo.TextXAlignment = Enum.TextXAlignment.Left
-addonsInfo.TextYAlignment = Enum.TextYAlignment.Top
-addonsInfo.TextColor3 = C.muted
-addonsInfo.Font = Enum.Font.Gotham
-addonsInfo.TextSize = isMobile and 10 or 11
-addonsInfo.Parent = addonsFrame
+local addonsInfo = mk("TextLabel", {
+    Size = UDim2.new(1, 0, 0, 44),
+    Position = UDim2.fromOffset(6, 134),
+    BackgroundTransparency = 1,
+    Text = "Toggles save between executions. Infinite Yield pulls from the EdgeIY master source. The Unload button in the top-right kills every connection, loop and GUI element this script made.",
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = isMobile and 10 or 11,
+}, addonsFrame)
 
 --// TAB SWITCHING
 
@@ -1300,6 +2320,10 @@ selectTab = function(id)
             st.Color = selected and C.accent2 or C.stroke
             st.Transparency = selected and 0.2 or 0.6
         end
+        local ind = tabIndicators[tid]
+        if ind then
+            ind.Visible = selected
+        end
     end
     local lt = listTabs[id]
     if lt then
@@ -1309,27 +2333,27 @@ end
 
 --// REOPEN PILL
 
-local reopen = Instance.new("TextButton")
-reopen.Size = UDim2.fromOffset(200, 38)
-reopen.Position = UDim2.new(0.5, 0, 0, 12)
-reopen.AnchorPoint = Vector2.new(0.5, 0)
-reopen.BackgroundColor3 = C.accent
-reopen.Text = "Open Glove Giver 5000"
-reopen.TextColor3 = C.text
-reopen.Font = Enum.Font.GothamBold
-reopen.TextSize = 13
-reopen.AutoButtonColor = false
-reopen.Visible = false
-reopen.Parent = gui
+local reopen = mk("TextButton", {
+    Size = UDim2.fromOffset(200, 38),
+    Position = UDim2.new(0.5, 0, 0, 12),
+    AnchorPoint = Vector2.new(0.5, 0),
+    BackgroundColor3 = C.accent,
+    Text = "Open Glove Giver 5000",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 13,
+    AutoButtonColor = false,
+    Visible = false,
+}, gui)
 reopen.ZIndex = 90
-addCorner(reopen, 19)
+corner(reopen, 19)
 
 reopen.MouseButton1Click:Connect(function()
     reopen.Visible = false
     window.Visible = true
 end)
 
---// COLLAPSE / CLOSE
+--// COLLAPSE / CLOSE / UNLOAD
 
 local collapsed = false
 local function setCollapsed(state)
@@ -1342,7 +2366,8 @@ local function setCollapsed(state)
         btn.Visible = not state
     end
     statusLabel.Visible = not state
-    TweenService:Create(window, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+    statusDot.Visible = not state
+    TweenService:Create(window, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
         Size = UDim2.fromOffset(W, state and HEADER_H or H),
     }):Play()
 end
@@ -1355,6 +2380,16 @@ closeBtn.MouseButton1Click:Connect(function()
     window.Visible = false
     reopen.Visible = true
 end)
+
+local function doUnload()
+    alive = false
+    if type(env.GG5000Cleanup) == "function" then
+        pcall(env.GG5000Cleanup)
+    end
+    env.GG5000Cleanup = nil
+end
+
+unloadBtn.MouseButton1Click:Connect(doUnload)
 
 --// DRAG BY HEADER
 
@@ -1450,10 +2485,10 @@ task.spawn(function()
     local i = 1
     while alive and gui.Parent do
         i = (i % #cycle) + 1
-        TweenService:Create(title, TweenInfo.new(1.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+        TweenService:Create(title, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
             TextColor3 = cycle[i],
         }):Play()
-        task.wait(1.4)
+        task.wait(1.6)
     end
 end)
 
