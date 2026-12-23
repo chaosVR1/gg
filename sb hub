@@ -518,9 +518,7 @@ task.spawn(function()
 end)
 task.spawn(function()
     while true do
-        if game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("StartFade") then
-            game:GetService("Players").LocalPlayer.PlayerGui.StartFade.Enabled = false
-        end
+        game:GetService("Players").LocalPlayer.PlayerGui:FindFirstChild("StartFade").Enabled = false
         workspace.Island["John Surfboard"].Head.DialoguePrompt.HoldDuration = 0
         pcall(fireproximityprompt, workspace.Island["John Surfboard"].Head.DialoguePrompt)
         task.wait(1)
@@ -1223,7 +1221,7 @@ local MIN_SCALE, MAX_SCALE = 0.55, 1.6
 --// GUI ROOT
 
 local gui = mk("ScreenGui", {
-    Name = "GloveGiver5000",
+    Name = "mono scripter",
     ResetOnSpawn = false,
     ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
     DisplayOrder = 50,
@@ -1338,7 +1336,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -(PAD + 44 + 150), 0, 14),
     Position = UDim2.fromOffset(PAD + 44, isMobile and 27 or 31),
     BackgroundTransparency = 1,
-    Text = "v3.3  ·  MONO  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges  ·  drag ◢ to rescale",
+    Text = "v3.4  ·  MONO  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges  ·  drag ◢ to rescale",
     TextColor3 = C.muted,
     Font = Enum.Font.Gotham,
     TextSize = isMobile and 8 or 10,
@@ -1979,7 +1977,6 @@ end
 
 local farmFrame = contentFrames.farm
 local slapsFired = 0
-local slapsPermitted = 0
 local collectedTotal = 0
 local folderFound = false
 local updateFarmLabel
@@ -1988,7 +1985,7 @@ local slapToggle = createToggleCard(
     farmFrame,
     0,
     "Slap Farm — 50 slaps/sec",
-    "Fires the slap remote 50 times a second and sends hit calls at nearby players' HumanoidRootParts. Equips your current glove on demand. Flip off to stop instantly.",
+    "Separate toggle for slap farming. Equips your glove if needed, fires Remotes.tool.use(\"slap\") and Remotes.tool.hit(\"slap\") 50 times a second. Flip off to stop instantly.",
     cfg.slapFarm,
     function(on)
         cfg.slapFarm = on
@@ -2003,7 +2000,7 @@ local slappleToggle = createToggleCard(
     farmFrame,
     76,
     "Auto Collect Slapples",
-    "Finds workspace.Arena.island5.Slapples and fires touch events on every slapple's Glove part. Only works while you're already in the arena — no auto portal.",
+    "Finds workspace.Arena.island5.Slapples and fires touch events on every slapple's Glove part. No auto-arena, no portal, no teleport — just the pickup loop.",
     cfg.autoSlapple,
     function(on)
         cfg.autoSlapple = on
@@ -2039,7 +2036,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -24, 1, -16),
     Position = UDim2.fromOffset(12, 8),
     BackgroundTransparency = 1,
-    Text = "Slap Farm: every 0.02s it equips a tool, fires Remotes.tool.use(\"slap\"), then fires Remotes.tool.hit(\"slap\", {Instance = HumanoidRootPart}) for up to 6 nearby players (NPCs as fallback). 50 ticks per second. Auto Collect Slapples stays arena-only: it never touches Lobby.Teleport1, so enter the arena yourself first. It finds workspace.Arena.island5.Slapples and fires touch begin + end from your HumanoidRootPart into each slapple's Glove part.",
+    Text = "Slap Farm: own toggle, 50 ticks per second (0.02s). Every tick it equips a held/backpack tool, activates it, fires Remotes.tool.use(\"slap\"), then fires Remotes.tool.hit(\"slap\", {Instance = HumanoidRootPart}) for up to 6 nearby players (NPCs as fallback). Auto Collect Slapples: no auto-arena code at all — nothing touches Lobby.Teleport1 and it never moves you. It just locates workspace.Arena.island5.Slapples and fires touch begin + end from your HumanoidRootPart into each slapple's Glove part every 0.5s, so enter the arena yourself.",
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
@@ -2095,6 +2092,9 @@ local function fireSlapTick()
     end
     local use = toolRem:FindFirstChild("use")
     local hit = toolRem:FindFirstChild("hit")
+    pcall(function()
+        tool:Activate()
+    end)
     if use then
         pcall(function()
             use:FireServer("slap")
@@ -2149,7 +2149,6 @@ task.spawn(function()
             local ok, n = pcall(fireSlapTick)
             if ok and n and n > 0 then
                 slapsFired += n
-                slapsPermitted += 1
             end
         end
         task.wait(0.02)
@@ -2158,14 +2157,14 @@ end)
 
 task.spawn(function()
     while alive and gui.Parent do
-        if slapToggle.on then
+        if slapToggle.on or slappleToggle.on then
             updateFarmLabel()
         end
         task.wait(0.25)
     end
 end)
 
---// SLAPPLE COLLECTOR (arena only, no auto portal)
+--// SLAPPLE COLLECTOR (no auto-arena, no portal)
 
 local function findSlapplesFolder()
     local arena = workspace:FindFirstChild("Arena")
@@ -2210,7 +2209,7 @@ local function collectSlapples()
     if not hrp then
         return 0, true
     end
-    if not char:FindFirstChild("entered") then
+    if type(firetouchinterest) ~= "function" then
         return 0, true
     end
     local hits = 0
@@ -2228,8 +2227,17 @@ local function collectSlapples()
             if g and g:IsA("BasePart") then
                 part = g
             end
+            if not part then
+                local dg = slapple:FindFirstChild("Glove", true)
+                if dg and dg:IsA("BasePart") then
+                    part = dg
+                end
+            end
+            if not part then
+                part = slapple:FindFirstChildWhichIsA("BasePart", true)
+            end
         end
-        if part and type(firetouchinterest) == "function" then
+        if part then
             local ok1 = pcall(firetouchinterest, hrp, part, 0)
             local ok2 = pcall(firetouchinterest, hrp, part, 1)
             if ok1 or ok2 then
