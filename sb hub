@@ -7,17 +7,18 @@ local LocalPlayer = Players.LocalPlayer
 local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 local C = {
-    panel = Color3.fromRGB(18, 20, 30),
-    panel2 = Color3.fromRGB(24, 27, 40),
-    card = Color3.fromRGB(31, 35, 52),
-    cardHover = Color3.fromRGB(45, 50, 74),
-    stroke = Color3.fromRGB(58, 63, 92),
-    text = Color3.fromRGB(242, 244, 252),
-    muted = Color3.fromRGB(142, 148, 176),
-    accent = Color3.fromRGB(124, 92, 255),
-    accent2 = Color3.fromRGB(64, 224, 208),
-    danger = Color3.fromRGB(255, 92, 120),
-    success = Color3.fromRGB(110, 231, 160),
+    bg = Color3.fromRGB(9, 9, 9),
+    panel = Color3.fromRGB(14, 14, 14),
+    panel2 = Color3.fromRGB(20, 20, 20),
+    card = Color3.fromRGB(27, 27, 27),
+    cardHover = Color3.fromRGB(38, 38, 38),
+    stroke = Color3.fromRGB(56, 56, 56),
+    text = Color3.fromRGB(245, 245, 245),
+    muted = Color3.fromRGB(148, 148, 148),
+    dim = Color3.fromRGB(92, 92, 92),
+    accent = Color3.fromRGB(255, 255, 255),
+    accent2 = Color3.fromRGB(198, 198, 198),
+    success = Color3.fromRGB(230, 230, 230),
 }
 
 local function mk(class, props, parent)
@@ -70,7 +71,7 @@ local function track(conn)
     return conn
 end
 
---// SCRIPT FETCHING (validated, survives dead paste hosts)
+--// SCRIPT FETCHING
 
 local function isLuaBody(body)
     if type(body) ~= "string" or #body < 8 then
@@ -178,7 +179,7 @@ local function url(source, nocache)
     end
 end
 
---// TELEPORT QUEUE HELPERS + INLINE GLOVE ROUTINES
+--// TELEPORT QUEUE HELPERS
 
 local function getQueueOnTeleport()
     if type(queue_on_teleport) == "function" then
@@ -306,7 +307,7 @@ local function teleportToPosition(cf, seconds)
     end
 end
 
---// JOB BODIES (run after teleport via queue_on_teleport)
+--// JOB BODIES
 
 local BODY_DOORKEEPER = [==[
 while true do
@@ -1144,201 +1145,54 @@ local function runCamera()
     end
 end
 
---// GLOVES TAB ENTRIES
+--// GLOVES ENTRIES
 
 local glovesEntries = {
-    {
-        name = "get eggler",
-        info = "queues the Eggler follow-up, activates the Easter Hunter quest, hoovers up the eggs, and clicks the EggTeleport.",
-        run = getEggler,
-    },
-    {
-        name = "get g-x",
-        info = "teleports you to the OperaGX obtainment place and auto-runs the portal + challenge sequence.",
-        run = getGX,
-    },
-    {
-        name = "get doorkeeper",
-        info = "teleports you to the Doorkeeper obtainment place and auto-opens every door. Needs queue_on_teleport.",
-        run = getDoorkeeper,
-    },
-    {
-        name = "get recall",
-        info = "get recall with 1 click! (youll die for that glove)",
-        run = url("https://raw.githubusercontent.com/nerna-coder/Recall/refs/heads/main/slap-battlea.lua"),
-    },
-    {
-        name = "get lotus",
-        info = "teleports you to the Lotus place and auto-completes all five lotus challenges.",
-        run = getLotus,
-    },
-    {
-        name = "get camera",
-        info = "get camera with 1 click! (you get teleported around the map for it)",
-        run = runCamera,
-    },
-    {
-        name = "get conker",
-        info = "teleports you to Conker's place and runs the full basket + Conker catch routine.",
-        run = getConker,
-    },
-    {
-        name = "get sand",
-        info = "teleports you to the Sand place and runs the dialogue-prompt routine with noclip.",
-        run = getSand,
-    },
-    {
-        name = "get riftshot",
-        info = "teleports you to Barzil, fires the TargetPractice completion remote six times, then sends you back to Slap Battles.",
-        run = getRiftshot,
-    },
-    {
-        name = "get plate glove",
-        info = "after executing the plate glove script u need to wait a few mins to get the glove",
-        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/plate.lua"),
-    },
-    {
-        name = "pim bossfight",
-        info = "after u executed it it will teleport u to the pim bossfight after u defeated easy mode youll get marewader and after u defeated hard mode youll get static glove",
-        run = url("https://pastefy.app/cdBGlJKO/raw"),
-    },
-    {
-        name = "get avatar",
-        info = "queues the Guide bossfight routine (Hunter path), then waits on the Bounty Hunter room and triggers the hitbox when the slot is free.",
-        run = getAvatar,
-    },
-    {
-        name = "get scythe",
-        info = "you need alchemist to get that glove",
-    },
-    {
-        name = "get clock",
-        info = "teleports you to the brazill portal and then gives you clock after u wait for like 1-2 mins",
-        run = url("https://raw.githubusercontent.com/Dusty1234567890/NewGloves/refs/heads/main/Clock"),
-    },
-    {
-        name = "get hexa",
-        info = "you need obby for that glove",
-        run = url("https://gist.githubusercontent.com/0-BaconScripter-0/7f1961f745ec16a72941a78087d968f2/raw/2005d288fa4a009ae55cc1fbf682b1a7d254b3e0/SB%20Auto%20Get%20Hexa"),
-    },
-    {
-        name = "get mouse",
-        info = "you need the el gato glove",
-        run = url("https://gist.githubusercontent.com/0-BaconScripter-0/a9184fdfdeb23e31d573906027ded865/raw/3d1f77ef703056b495fe536e68dab5119c6f2f97/SB%20Auto%20Get%20Mouse"),
-    },
-    {
-        name = "get dave",
-        info = "execute it in the dave bossfight",
-        run = url("https://pastefy.app/vGeCzh9G/raw"),
-    },
-    {
-        name = "get mortis",
-        info = "execute it in the bossfight (swapped off the dead pastefy link to a live GitHub source)",
-        run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/InstantMortis"),
-    },
-    {
-        name = "get penguin",
-        info = "after executing the script it will teleport u in a room full of portals go inside of one and then execute the script. pastefy is dead, so this one routes through a text proxy when the executor supports request.",
-        run = url("https://pastefy.app/VMItZWRo/raw"),
-    },
-    {
-        name = "get slender",
-        info = "runs the full Mysterious Note quest in the lobby (needs Pocket), submits the code, then queues page collection in the Slender place.",
-        run = getSlender,
-    },
-    {
-        name = "get swordfighter",
-        info = "queues the Retro bossfight routine, equips Retro, fires Ban Hammer until Ring of Fire spawns, then finishes in the boss place.",
-        run = getSwordfighter,
-    },
-    {
-        name = "get metaverse",
-        info = "after u execute and teleport to the place youll have a script what will do everything for u you just need to click",
-        run = url("https://gist.githubusercontent.com/0-BaconScripter-0/d0f4f013c919c1dbb8dc59c49eae7723/raw/d582bd89b60c28f77a152660d4c877ee7aa2d0b9/SB%20Get%20Metaverse"),
-    },
-    {
-        name = "get shopkeeper",
-        info = "execute the script and enjo the money in your virtuell bank account",
-        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/Shopkeeper.lua"),
-    },
-    {
-        name = "get paint",
-        info = "go to the quest room where the htman is located then climb the ladder to go back for the lobby in the middle you find graffiti click it and youll get teleported i recommend using a speed script if this dosnt work or just use infinite yield located in the script",
-        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/paint.lua"),
-    },
-    {
-        name = "get debug",
-        info = "get debug with only 1 click",
-        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/debug.lua"),
-    },
-    {
-        name = "get reflect",
-        info = "swapped off the dead pastefy-backed script to a live GitHub source",
-        run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/InstantReflect"),
-    },
-    {
-        name = "get car keys",
-        info = "This script won't teleport you to the race you need to execute it after the race beggins",
-        run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/car_keys_race.lua"),
-    },
-    {
-        name = "get all of the slap gloves",
-        info = "you need 12.75k slaps to unlock every slap glove",
-        run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/SFs/netzachtheme"),
-    },
-    {
-        name = "get collector",
-        info = "you need to be at the collector place for the script to run",
-        run = url("https://raw.githubusercontent.com/0-BaconScripter-0/Script/refs/heads/main/Slap%20Battles/Collector"),
-    },
-    {
-        name = "get water",
-        info = "you need alchemist for water",
-        run = url("https://raw.githubusercontent.com/nerna-coder/Auto_water/refs/heads/main/slap_battles.lua"),
-    },
-    {
-        name = "get slasher",
-        info = "if the shitty button wont work u need to go there manuelly",
-        run = url("https://pastefy.app/udY8vRew/raw"),
-    },
-    {
-        name = "mastery helper",
-        info = "it helps you get some masteries (alt account needed)",
-        run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/MH/Latest.lua"),
-    },
-    {
-        name = "get bob",
-        info = "you need counter and replica for bob glove",
-        run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/P/Autobob.luau"),
-    },
-    {
-        name = "get rob",
-        info = "you need to be in the rob bossfight room then execute it",
-        run = url("https://raw.githubusercontent.com/Giangplay/Slap_Battles/main/Slap_Battles.lua"),
-    },
+    { name = "get eggler", info = "queues the Eggler follow-up, activates the Easter Hunter quest, hoovers up the eggs, and clicks the EggTeleport.", run = getEggler },
+    { name = "get g-x", info = "teleports you to the OperaGX obtainment place and auto-runs the portal + challenge sequence.", run = getGX },
+    { name = "get doorkeeper", info = "teleports you to the Doorkeeper obtainment place and auto-opens every door. Needs queue_on_teleport.", run = getDoorkeeper },
+    { name = "get recall", info = "get recall with 1 click! (youll die for that glove)", run = url("https://raw.githubusercontent.com/nerna-coder/Recall/refs/heads/main/slap-battlea.lua") },
+    { name = "get lotus", info = "teleports you to the Lotus place and auto-completes all five lotus challenges.", run = getLotus },
+    { name = "get camera", info = "get camera with 1 click! (you get teleported around the map for it)", run = runCamera },
+    { name = "get conker", info = "teleports you to Conker's place and runs the full basket + Conker catch routine.", run = getConker },
+    { name = "get sand", info = "teleports you to the Sand place and runs the dialogue-prompt routine with noclip.", run = getSand },
+    { name = "get riftshot", info = "teleports you to Barzil, fires the TargetPractice completion remote six times, then sends you back to Slap Battles.", run = getRiftshot },
+    { name = "get plate glove", info = "after executing the plate glove script u need to wait a few mins to get the glove", run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/plate.lua") },
+    { name = "pim bossfight", info = "after u executed it it will teleport u to the pim bossfight after u defeated easy mode youll get marewader and after u defeated hard mode youll get static glove", run = url("https://pastefy.app/cdBGlJKO/raw") },
+    { name = "get avatar", info = "queues the Guide bossfight routine (Hunter path), then waits on the Bounty Hunter room and triggers the hitbox when the slot is free.", run = getAvatar },
+    { name = "get scythe", info = "you need alchemist to get that glove" },
+    { name = "get clock", info = "teleports you to the brazill portal and then gives you clock after u wait for like 1-2 mins", run = url("https://raw.githubusercontent.com/Dusty1234567890/NewGloves/refs/heads/main/Clock") },
+    { name = "get hexa", info = "you need obby for that glove", run = url("https://gist.githubusercontent.com/0-BaconScripter-0/7f1961f745ec16a72941a78087d968f2/raw/2005d288fa4a009ae55cc1fbf682b1a7d254b3e0/SB%20Auto%20Get%20Hexa") },
+    { name = "get mouse", info = "you need the el gato glove", run = url("https://gist.githubusercontent.com/0-BaconScripter-0/a9184fdfdeb23e31d573906027ded865/raw/3d1f77ef703056b495fe536e68dab5119c6f2f97/SB%20Auto%20Get%20Mouse") },
+    { name = "get dave", info = "execute it in the dave bossfight", run = url("https://pastefy.app/vGeCzh9G/raw") },
+    { name = "get mortis", info = "execute it in the bossfight (live GitHub source)", run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/InstantMortis") },
+    { name = "get penguin", info = "after executing the script it will teleport u in a room full of portals go inside of one and then execute the script. Routes through a text proxy when the executor supports request.", run = url("https://pastefy.app/VMItZWRo/raw") },
+    { name = "get slender", info = "runs the full Mysterious Note quest in the lobby (needs Pocket), submits the code, then queues page collection in the Slender place.", run = getSlender },
+    { name = "get swordfighter", info = "queues the Retro bossfight routine, equips Retro, fires Ban Hammer until Ring of Fire spawns, then finishes in the boss place.", run = getSwordfighter },
+    { name = "get metaverse", info = "after u execute and teleport to the place youll have a script what will do everything for u you just need to click", run = url("https://gist.githubusercontent.com/0-BaconScripter-0/d0f4f013c919c1dbb8dc59c49eae7723/raw/d582bd89b60c28f77a152660d4c877ee7aa2d0b9/SB%20Get%20Metaverse") },
+    { name = "get shopkeeper", info = "execute the script and enjo the money in your virtuell bank account", run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/Shopkeeper.lua") },
+    { name = "get paint", info = "go to the quest room where the htman is located then climb the ladder to go back for the lobby in the middle you find graffiti click it and youll get teleported i recommend using a speed script if this dosnt work or just use infinite yield located in the script", run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/paint.lua") },
+    { name = "get debug", info = "get debug with only 1 click", run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/debug.lua") },
+    { name = "get reflect", info = "live GitHub source", run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/InstantReflect") },
+    { name = "get car keys", info = "This script won't teleport you to the race you need to execute it after the race beggins", run = url("https://raw.githubusercontent.com/Ekanite-a/Scripts/refs/heads/main/Slap%20battles/car_keys_race.lua") },
+    { name = "get all of the slap gloves", info = "you need 12.75k slaps to unlock every slap glove", run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/SFs/netzachtheme") },
+    { name = "get collector", info = "you need to be at the collector place for the script to run", run = url("https://raw.githubusercontent.com/0-BaconScripter-0/Script/refs/heads/main/Slap%20Battles/Collector") },
+    { name = "get water", info = "you need alchemist for water", run = url("https://raw.githubusercontent.com/nerna-coder/Auto_water/refs/heads/main/slap_battles.lua") },
+    { name = "get slasher", info = "if the shitty button wont work u need to go there manuelly", run = url("https://pastefy.app/udY8vRew/raw") },
+    { name = "mastery helper", info = "it helps you get some masteries (alt account needed)", run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/MH/Latest.lua") },
+    { name = "get bob", info = "you need counter and replica for bob glove", run = url("https://raw.githubusercontent.com/NewNexer/NexerHub/refs/heads/main/SB/P/Autobob.luau") },
+    { name = "get rob", info = "you need to be in the rob bossfight room then execute it", run = url("https://raw.githubusercontent.com/Giangplay/Slap_Battles/main/Slap_Battles.lua") },
 }
 
---// BADGES TAB ENTRIES
+--// BADGES ENTRIES
 
 local badgesEntries = {
-    {
-        name = "copy badge giver script",
-        info = "it copies that gui inside of your clipboard",
-        run = function()
-            setclipboard([[loadstring(game:HttpGet("https://raw.githubusercontent.com/thiccnegative123/slap-battles/refs/heads/main/my%20badge%20giver%20REAL"))()]])
-            return "Copied badge giver script to clipboard"
-        end,
-    },
-    {
-        name = "another badge hub!",
-        info = "this badge hub has some gloves to offer what isnt in this hub like: Iceskate, Lamp, Lag, Frostbite, Bind, Untiteled tag glove, Boxer, Fan, Hunter, Counter, Elude and Admin",
-        run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/BadgesHub", true),
-    },
-    {
-        name = "badge hub again",
-        info = "This badge hub has some gloves to offer what isnt in this hub like: Jet, Phase, Glitch, Materialize, Siphon, Hammer, Rattlebones, Kinetic, Suction and Glovel",
-        run = url("https://rawscripts.net/raw/OG-LOBBY!-Slap-Battles-Ultimate-badge-hub-by-nexer-SB-23960"),
-    },
+    { name = "copy badge giver script", info = "it copies that gui inside of your clipboard", run = function()
+        setclipboard([[loadstring(game:HttpGet("https://raw.githubusercontent.com/thiccnegative123/slap-battles/refs/heads/main/my%20badge%20giver%20REAL"))()]])
+        return "Copied badge giver script to clipboard"
+    end },
+    { name = "another badge hub!", info = "this badge hub has some gloves to offer what isnt in this hub like: Iceskate, Lamp, Lag, Frostbite, Bind, Untiteled tag glove, Boxer, Fan, Hunter, Counter, Elude and Admin", run = url("https://raw.githubusercontent.com/IncognitoScripts/SlapBattles/main/BadgesHub", true) },
+    { name = "badge hub again", info = "This badge hub has some gloves to offer what isnt in this hub like: Jet, Phase, Glitch, Materialize, Siphon, Hammer, Rattlebones, Kinetic, Suction and Glovel", run = url("https://rawscripts.net/raw/OG-LOBBY!-Slap-Battles-Ultimate-badge-hub-by-nexer-SB-23960") },
 }
 
 --// LAYOUT CONSTANTS
@@ -1361,6 +1215,7 @@ local gridH = ROWS * ITEM_H + (ROWS - 1) * GAP
 local perPage = COLS * ROWS
 local SEARCH_H = isMobile and 32 or 36
 local PAGER_H = 32
+local MIN_SCALE, MAX_SCALE = 0.55, 1.6
 
 --// GUI ROOT
 
@@ -1380,38 +1235,49 @@ local window = mk("Frame", {
     BorderSizePixel = 0,
     ClipsDescendants = true,
 }, gui)
-corner(window, 18)
-stroke(window, C.accent, 1.5, 0.45)
+corner(window, 16)
+stroke(window, C.stroke, 1, 0.15)
 
-local topAccent = mk("Frame", {
-    Size = UDim2.new(1, 0, 0, 3),
+local root = mk("Frame", {
+    Name = "Root",
+    Size = UDim2.fromOffset(W, H),
     Position = UDim2.fromOffset(0, 0),
-    BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+    BackgroundTransparency = 1,
+    BorderSizePixel = 0,
+}, window)
+local uiScale = mk("UIScale", { Scale = 1 }, root)
+
+mk("Frame", {
+    Size = UDim2.new(1, 0, 0, 2),
+    Position = UDim2.fromOffset(0, 0),
+    BackgroundColor3 = C.accent,
     BorderSizePixel = 0,
     ZIndex = 3,
-}, window)
-mk("UIGradient", {
-    Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, C.accent),
-        ColorSequenceKeypoint.new(0.5, C.accent2),
-        ColorSequenceKeypoint.new(1, C.accent),
-    }),
-}, topAccent)
+}, root)
 
-local uiScale = mk("UIScale", {}, gui)
+local userScale = 1
 
-local function fitScale()
+local function viewportMax()
     local cam = workspace.CurrentCamera
     if not cam then
-        return
+        return 1
     end
     local vp = cam.ViewportSize
-    local s = math.min(1, (vp.X - 10) / W, (vp.Y - 10) / H)
-    uiScale.Scale = math.clamp(s, 0.5, 1)
+    return math.min(MAX_SCALE, math.max(MIN_SCALE, math.min((vp.X - 10) / W, (vp.Y - 10) / H)))
 end
-fitScale()
+
+local function applyScale()
+    local s = math.min(math.clamp(userScale, MIN_SCALE, MAX_SCALE), viewportMax())
+    uiScale.Scale = s
+    window.Size = UDim2.fromOffset(W * s, H * s)
+    return s
+end
+
+applyScale()
 if workspace.CurrentCamera then
-    track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(fitScale))
+    track(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+        applyScale()
+    end))
 end
 
 --// HEADER
@@ -1422,15 +1288,15 @@ local header = mk("Frame", {
     Position = UDim2.fromOffset(0, 0),
     BackgroundColor3 = C.panel2,
     BorderSizePixel = 0,
-}, window)
-header.ZIndex = 2
+    ZIndex = 2,
+}, root)
 
-local headerLine = mk("Frame", {
+mk("Frame", {
     Size = UDim2.new(1, 0, 0, 1),
     Position = UDim2.new(0, 0, 1, -1),
     BackgroundColor3 = C.stroke,
     BorderSizePixel = 0,
-    BackgroundTransparency = 0.45,
+    BackgroundTransparency = 0.35,
     ZIndex = 3,
 }, header)
 
@@ -1439,26 +1305,19 @@ local logo = mk("Frame", {
     Position = UDim2.fromOffset(PAD, (HEADER_H - 34) / 2),
     BackgroundColor3 = C.accent,
     BorderSizePixel = 0,
+    ZIndex = 3,
 }, header)
-logo.ZIndex = 3
-corner(logo, 10)
-mk("UIGradient", {
-    Rotation = 45,
-    Color = ColorSequence.new({
-        ColorSequenceKeypoint.new(0, C.accent),
-        ColorSequenceKeypoint.new(1, C.accent2),
-    }),
-}, logo)
+corner(logo, 9)
 
-local logoText = mk("TextLabel", {
+mk("TextLabel", {
     Size = UDim2.fromScale(1, 1),
     BackgroundTransparency = 1,
     Text = "GG",
-    TextColor3 = C.text,
+    TextColor3 = C.bg,
     Font = Enum.Font.GothamBlack,
     TextSize = 14,
+    ZIndex = 4,
 }, logo)
-logoText.ZIndex = 4
 
 local title = mk("TextLabel", {
     Size = UDim2.new(1, -(PAD + 44 + 150), 0, 22),
@@ -1469,29 +1328,29 @@ local title = mk("TextLabel", {
     Font = Enum.Font.GothamBlack,
     TextSize = isMobile and 14 or 19,
     TextXAlignment = Enum.TextXAlignment.Left,
+    ZIndex = 3,
 }, header)
-title.ZIndex = 3
 
-local subtitle = mk("TextLabel", {
+mk("TextLabel", {
     Size = UDim2.new(1, -(PAD + 44 + 150), 0, 14),
     Position = UDim2.fromOffset(PAD + 44, isMobile and 27 or 31),
     BackgroundTransparency = 1,
-    Text = "v3  ·  HAXAREBEST2  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges",
+    Text = "v3.2  ·  MONO  ·  " .. #glovesEntries .. " gloves  ·  " .. #badgesEntries .. " badges  ·  drag ◢ to rescale",
     TextColor3 = C.muted,
     Font = Enum.Font.Gotham,
-    TextSize = isMobile and 9 or 11,
+    TextSize = isMobile and 8 or 10,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextTruncate = Enum.TextTruncate.AtEnd,
+    ZIndex = 3,
 }, header)
-subtitle.ZIndex = 3
 
 local controls = mk("Frame", {
     Size = UDim2.fromOffset(140, 28),
     Position = UDim2.new(1, -PAD, 0, (HEADER_H - 28) / 2),
     AnchorPoint = Vector2.new(1, 0),
     BackgroundTransparency = 1,
-}, window)
-controls.ZIndex = 12
+    ZIndex = 12,
+}, header)
 
 local function headerButton(text, x, w, bg, fg)
     local b = mk("TextButton", {
@@ -1503,24 +1362,27 @@ local function headerButton(text, x, w, bg, fg)
         Font = Enum.Font.GothamBold,
         TextSize = 13,
         AutoButtonColor = false,
+        ZIndex = 13,
     }, controls)
-    b.ZIndex = 13
-    corner(b, 8)
-    stroke(b, C.stroke, 1, 0.5)
+    corner(b, 7)
+    stroke(b, C.stroke, 1, 0.4)
     return b
 end
 
 local minBtn = headerButton("–", 0, 28, C.card, C.muted)
-local unloadBtn = headerButton("Unload", 34, 70, Color3.fromRGB(74, 30, 42), C.danger)
+local unloadBtn = headerButton("Unload", 34, 70, C.accent, C.bg)
 local closeBtn = headerButton("×", 110, 28, C.card, C.muted)
 
 for _, b in ipairs({ minBtn, unloadBtn, closeBtn }) do
     b.MouseEnter:Connect(function()
-        TweenService:Create(b, TweenInfo.new(0.1), { BackgroundColor3 = C.cardHover }):Play()
+        TweenService:Create(b, TweenInfo.new(0.1), {
+            BackgroundColor3 = (b == unloadBtn) and Color3.fromRGB(210, 210, 210) or C.cardHover,
+        }):Play()
     end)
     b.MouseLeave:Connect(function()
-        local base = (b == unloadBtn) and Color3.fromRGB(74, 30, 42) or C.card
-        TweenService:Create(b, TweenInfo.new(0.1), { BackgroundColor3 = base }):Play()
+        TweenService:Create(b, TweenInfo.new(0.1), {
+            BackgroundColor3 = (b == unloadBtn) and C.accent or C.card,
+        }):Play()
     end)
 end
 
@@ -1531,11 +1393,11 @@ local statusDot = mk("Frame", {
     Position = UDim2.fromOffset(PAD, H - 19),
     BackgroundColor3 = C.muted,
     BorderSizePixel = 0,
-}, window)
+}, root)
 corner(statusDot, 4)
 
 local statusLabel = mk("TextLabel", {
-    Size = UDim2.new(1, -(PAD * 2 + 190), 0, 20),
+    Size = UDim2.new(1, -(PAD * 2 + 200), 0, 20),
     Position = UDim2.fromOffset(PAD + 14, H - 26),
     BackgroundTransparency = 1,
     Text = "Ready",
@@ -1544,19 +1406,19 @@ local statusLabel = mk("TextLabel", {
     TextSize = isMobile and 10 or 12,
     TextTruncate = Enum.TextTruncate.AtEnd,
     TextXAlignment = Enum.TextXAlignment.Left,
-}, window)
+}, root)
 
-local hintLabel = mk("TextLabel", {
-    Size = UDim2.fromOffset(170, 20),
+mk("TextLabel", {
+    Size = UDim2.fromOffset(180, 20),
     Position = UDim2.new(1, -PAD, 0, H - 26),
     AnchorPoint = Vector2.new(1, 0),
     BackgroundTransparency = 1,
     Text = isMobile and "tap i for info" or "1-4 tabs  ·  ←/→ pages",
-    TextColor3 = C.muted,
+    TextColor3 = C.dim,
     Font = Enum.Font.Gotham,
     TextSize = 10,
     TextXAlignment = Enum.TextXAlignment.Right,
-}, window)
+}, root)
 
 local statusSeq = 0
 local function setStatus(msg, color)
@@ -1578,7 +1440,7 @@ local function safeRun(entry)
     setStatus("Running: " .. entry.name, C.accent2)
     local ok, res = pcall(entry.run)
     if not ok then
-        setStatus("Error: " .. tostring(res), C.danger)
+        setStatus("Error: " .. tostring(res), C.accent)
     elseif type(res) == "string" then
         setStatus(res, C.success)
     else
@@ -1593,11 +1455,11 @@ local infoOverlay = mk("Frame", {
     Size = UDim2.fromScale(1, 1),
     Position = UDim2.fromScale(0, 0),
     BackgroundColor3 = Color3.fromRGB(0, 0, 0),
-    BackgroundTransparency = 0.5,
+    BackgroundTransparency = 0.4,
     BorderSizePixel = 0,
     Visible = false,
+    ZIndex = 100,
 }, gui)
-infoOverlay.ZIndex = 100
 
 local cardW = isMobile and 300 or 440
 local cardH = isMobile and 300 or 310
@@ -1608,23 +1470,23 @@ local infoCard = mk("Frame", {
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.panel,
     BorderSizePixel = 0,
+    ZIndex = 101,
 }, infoOverlay)
-infoCard.ZIndex = 101
 corner(infoCard, 14)
-stroke(infoCard, C.accent, 1.5, 0.35)
+stroke(infoCard, C.accent, 1, 0.5)
 
 local infoCardTitle = mk("TextLabel", {
     Size = UDim2.new(1, -32, 0, 26),
     Position = UDim2.fromOffset(16, 12),
     BackgroundTransparency = 1,
     Text = "INFO",
-    TextColor3 = C.accent2,
+    TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = isMobile and 14 or 16,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextTruncate = Enum.TextTruncate.AtEnd,
+    ZIndex = 102,
 }, infoCard)
-infoCardTitle.ZIndex = 102
 
 local infoScroll = mk("ScrollingFrame", {
     Size = UDim2.new(1, -32, 1, -98),
@@ -1632,17 +1494,14 @@ local infoScroll = mk("ScrollingFrame", {
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
     ScrollBarThickness = 4,
-    ScrollBarImageColor3 = C.accent,
+    ScrollBarImageColor3 = C.accent2,
     ScrollingDirection = Enum.ScrollingDirection.Y,
     AutomaticCanvasSize = Enum.AutomaticSize.Y,
     CanvasSize = UDim2.new(),
+    ZIndex = 102,
 }, infoCard)
-infoScroll.ZIndex = 102
 corner(infoScroll, 9)
-
-mk("UIPadding", {
-    PaddingBottom = UDim.new(0, 8),
-}, infoScroll)
+mk("UIPadding", { PaddingBottom = UDim.new(0, 8) }, infoScroll)
 
 local infoText = mk("TextLabel", {
     Size = UDim2.new(1, -16, 0, 0),
@@ -1656,8 +1515,8 @@ local infoText = mk("TextLabel", {
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
+    ZIndex = 103,
 }, infoScroll)
-infoText.ZIndex = 103
 
 local infoClose = mk("TextButton", {
     Size = UDim2.fromOffset(96, 32),
@@ -1665,12 +1524,12 @@ local infoClose = mk("TextButton", {
     AnchorPoint = Vector2.new(1, 1),
     BackgroundColor3 = C.accent,
     Text = "Got it",
-    TextColor3 = C.text,
+    TextColor3 = C.bg,
     Font = Enum.Font.GothamBold,
     TextSize = 13,
     AutoButtonColor = false,
+    ZIndex = 103,
 }, infoCard)
-infoClose.ZIndex = 103
 corner(infoClose, 8)
 
 infoClose.MouseButton1Click:Connect(function()
@@ -1711,7 +1570,7 @@ for i, tab in ipairs(TABS) do
         TextSize = isMobile and 11 or 14,
         TextColor3 = C.muted,
         AutoButtonColor = false,
-    }, window)
+    }, root)
     if isMobile then
         local gap = 6
         local bw = math.floor((W - PAD * 2 - gap * (#TABS - 1)) / #TABS)
@@ -1723,13 +1582,13 @@ for i, tab in ipairs(TABS) do
         b.TextXAlignment = Enum.TextXAlignment.Left
         mk("UIPadding", { PaddingLeft = UDim.new(0, 16) }, b)
     end
-    corner(b, 11)
+    corner(b, 10)
     tabStrokes[tab.id] = stroke(b, C.stroke, 1, 0.6)
     if not isMobile then
         tabIndicators[tab.id] = mk("Frame", {
             Size = UDim2.fromOffset(3, 20),
             Position = UDim2.new(0, 6, 0.5, -10),
-            BackgroundColor3 = C.accent2,
+            BackgroundColor3 = C.accent,
             BorderSizePixel = 0,
             Visible = false,
         }, b)
@@ -1743,17 +1602,16 @@ for i, tab in ipairs(TABS) do
         end
     end)
 
-    local f = mk("Frame", {
+    contentFrames[tab.id] = mk("Frame", {
         Name = "Tab_" .. tab.id,
         Size = UDim2.fromOffset(CONTENT_W, CONTENT_H),
         Position = UDim2.fromOffset(CONTENT_X, CONTENT_Y),
         BackgroundTransparency = 1,
         Visible = false,
-    }, window)
-    contentFrames[tab.id] = f
+    }, root)
 end
 
---// GENERIC LIST TAB
+--// LIST TAB
 
 local function createListTab(parent, list, placeholder)
     local state = { page = 1 }
@@ -1765,7 +1623,7 @@ local function createListTab(parent, list, placeholder)
         BorderSizePixel = 0,
         Text = "",
         PlaceholderText = placeholder or "Search...",
-        PlaceholderColor3 = C.muted,
+        PlaceholderColor3 = C.dim,
         TextColor3 = C.text,
         TextSize = isMobile and 12 or 14,
         Font = Enum.Font.Gotham,
@@ -1774,10 +1632,7 @@ local function createListTab(parent, list, placeholder)
     }, parent)
     corner(search, 9)
     stroke(search, C.stroke, 1, 0.45)
-    mk("UIPadding", {
-        PaddingLeft = UDim.new(0, 12),
-        PaddingRight = UDim.new(0, 10),
-    }, search)
+    mk("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 10) }, search)
 
     local pageBadge = mk("TextLabel", {
         Size = UDim2.fromOffset(68, SEARCH_H),
@@ -1807,8 +1662,8 @@ local function createListTab(parent, list, placeholder)
         TextSize = isMobile and 12 or 14,
         TextWrapped = true,
         Visible = false,
+        ZIndex = 2,
     }, body)
-    emptyLabel.ZIndex = 2
 
     local slots = {}
     for i = 1, perPage do
@@ -1837,8 +1692,8 @@ local function createListTab(parent, list, placeholder)
             TextXAlignment = Enum.TextXAlignment.Left,
             TextYAlignment = Enum.TextYAlignment.Center,
             TextTruncate = Enum.TextTruncate.AtEnd,
+            ZIndex = 2,
         }, btn)
-        label.ZIndex = 2
 
         local infoBtn = mk("TextButton", {
             Size = UDim2.fromOffset(21, 21),
@@ -1849,9 +1704,9 @@ local function createListTab(parent, list, placeholder)
             Font = Enum.Font.GothamBold,
             TextSize = 13,
             AutoButtonColor = false,
+            ZIndex = 3,
         }, btn)
-        infoBtn.ZIndex = 3
-        corner(infoBtn, 7)
+        corner(infoBtn, 6)
 
         local slot = { btn = btn, label = label, info = infoBtn, stroke = st, entry = nil }
 
@@ -1861,7 +1716,7 @@ local function createListTab(parent, list, placeholder)
             end
             TweenService:Create(btn, TweenInfo.new(0.1), { BackgroundColor3 = C.cardHover }):Play()
             st.Color = C.accent
-            st.Transparency = 0.05
+            st.Transparency = 0.2
         end)
 
         btn.MouseLeave:Connect(function()
@@ -1871,7 +1726,7 @@ local function createListTab(parent, list, placeholder)
         end)
 
         infoBtn.MouseEnter:Connect(function()
-            TweenService:Create(infoBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.accent, TextColor3 = C.text }):Play()
+            TweenService:Create(infoBtn, TweenInfo.new(0.1), { BackgroundColor3 = C.accent, TextColor3 = C.bg }):Play()
         end)
 
         infoBtn.MouseLeave:Connect(function()
@@ -1956,8 +1811,8 @@ local function createListTab(parent, list, placeholder)
         end
 
         pageBadge.Text = state.page .. " / " .. pages
-        prevBtn.TextColor3 = state.page > 1 and C.text or C.muted
-        nextBtn.TextColor3 = state.page < pages and C.text or C.muted
+        prevBtn.TextColor3 = state.page > 1 and C.text or C.dim
+        nextBtn.TextColor3 = state.page < pages and C.text or C.dim
         countLabel.Text = #items .. (isMobile and " found" or (#items == 1 and " result" or " results"))
 
         local offset = (state.page - 1) * perPage
@@ -1991,14 +1846,8 @@ local function createListTab(parent, list, placeholder)
         end
     end
 
-    prevBtn.MouseButton1Click:Connect(function()
-        changePage(-1)
-    end)
-
-    nextBtn.MouseButton1Click:Connect(function()
-        changePage(1)
-    end)
-
+    prevBtn.MouseButton1Click:Connect(function() changePage(-1) end)
+    nextBtn.MouseButton1Click:Connect(function() changePage(1) end)
     search:GetPropertyChangedSignal("Text"):Connect(function()
         state.page = 1
         render()
@@ -2023,7 +1872,7 @@ local function createToggleCard(parent, y, titleText, descText, defaultOn, onCha
     corner(card, 12)
     stroke(card, C.stroke, 1, 0.5)
 
-    local t = mk("TextLabel", {
+    mk("TextLabel", {
         Size = UDim2.new(1, -84, 0, 20),
         Position = UDim2.fromOffset(16, 10),
         BackgroundTransparency = 1,
@@ -2034,7 +1883,7 @@ local function createToggleCard(parent, y, titleText, descText, defaultOn, onCha
         TextXAlignment = Enum.TextXAlignment.Left,
     }, card)
 
-    local d = mk("TextLabel", {
+    mk("TextLabel", {
         Size = UDim2.new(1, -84, 0, 30),
         Position = UDim2.fromOffset(16, 32),
         BackgroundTransparency = 1,
@@ -2068,20 +1917,22 @@ local function createToggleCard(parent, y, titleText, descText, defaultOn, onCha
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
         Text = "",
+        ZIndex = 5,
     }, card)
-    hit.ZIndex = 5
 
     local state = { on = defaultOn and true or false }
 
     local function paint(animate)
         local targetColor = state.on and C.accent or C.stroke
         local targetPos = state.on and UDim2.fromOffset(23, 3) or UDim2.fromOffset(3, 3)
+        local knobColor = state.on and C.bg or C.text
         if animate then
             TweenService:Create(sw, TweenInfo.new(0.14), { BackgroundColor3 = targetColor }):Play()
-            TweenService:Create(knob, TweenInfo.new(0.14), { Position = targetPos }):Play()
+            TweenService:Create(knob, TweenInfo.new(0.14), { Position = targetPos, BackgroundColor3 = knobColor }):Play()
         else
             sw.BackgroundColor3 = targetColor
             knob.Position = targetPos
+            knob.BackgroundColor3 = knobColor
         end
     end
 
@@ -2098,7 +1949,7 @@ local function createToggleCard(parent, y, titleText, descText, defaultOn, onCha
     return state
 end
 
---// INFINITE YIELD LOADER
+--// INFINITE YIELD
 
 local function loadInfiniteYield()
     local body = fetchLua("https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source")
@@ -2117,7 +1968,7 @@ local function loadInfiniteYield()
         setStatus("Loaded Infinite Yield", C.success)
         return true
     end
-    setStatus("Infinite Yield failed: " .. tostring(err), C.danger)
+    setStatus("Infinite Yield failed: " .. tostring(err), C.accent)
     return false
 end
 
@@ -2126,13 +1977,15 @@ end
 local farmFrame = contentFrames.farm
 local sweeps = 0
 local collectedTotal = 0
+local folderFound = false
+local arenaHits = 0
 local updateFarmLabel
 
 local slappleToggle = createToggleCard(
     farmFrame,
     0,
     "Auto Collect Slapples",
-    "Fires prompts and touch events at Slapple models. Scans a bounded slice of workspace every 1.2s so it never lags the game.",
+    "Enters the arena if needed, finds workspace.Arena.island5.Slapples, and fires touch events on every slapple's Glove part. Scans on a 0.5s loop with a hard child cap so it stays smooth.",
     cfg.autoSlapple,
     function(on)
         cfg.autoSlapple = on
@@ -2155,7 +2008,7 @@ local farmLabel = mk("TextLabel", {
 }, farmFrame)
 
 local farmInfo = mk("Frame", {
-    Size = UDim2.fromOffset(CONTENT_W, 82),
+    Size = UDim2.fromOffset(CONTENT_W, 104),
     Position = UDim2.fromOffset(0, 108),
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
@@ -2163,11 +2016,11 @@ local farmInfo = mk("Frame", {
 corner(farmInfo, 12)
 stroke(farmInfo, C.stroke, 1, 0.5)
 
-local farmInfoText = mk("TextLabel", {
+mk("TextLabel", {
     Size = UDim2.new(1, -24, 1, -16),
     Position = UDim2.fromOffset(12, 8),
     BackgroundTransparency = 1,
-    Text = "Scans models whose name contains \"slapple\", fires any ProximityPrompt under them, and fires touch begin/end on their Glove / SlapNotifier parts against your HumanoidRootPart. The server treats it as a pickup. Scan depth is capped and throttled so the UI and game stay smooth.",
+    Text = "Slapples spawn under workspace.Arena.island5.Slapples as models holding a Glove part with a TouchTransmitter. The collector enters the arena through Lobby.Teleport1 if you aren't already in it, then fires touch begin + end between your HumanoidRootPart and every Glove part, which the server reads as a pickup. Golden slapples are covered by the same Glove part. If the folder isn't found the footer says so.",
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
@@ -2178,71 +2031,137 @@ local farmInfoText = mk("TextLabel", {
 
 updateFarmLabel = function()
     farmLabel.Text = string.format(
-        "Sweeps %d  ·  Slapples hit %d  ·  Auto collect %s",
+        "Sweeps %d  ·  Slapples hit %d  ·  Folder %s  ·  Arena %s  ·  Auto %s",
         sweeps,
         collectedTotal,
+        folderFound and "found" or "missing",
+        arenaHits > 0 and "entered" or "not entered",
         slappleToggle.on and "ON" or "OFF"
     )
 end
 updateFarmLabel()
 
+--// SLAPPLE COLLECTOR (real implementation)
+
+local function findSlapplesFolder()
+    local arena = workspace:FindFirstChild("Arena")
+    if arena then
+        local island = arena:FindFirstChild("island5")
+        if island then
+            local folder = island:FindFirstChild("Slapples")
+            if folder then
+                return folder
+            end
+        end
+    end
+    local queue = { workspace }
+    local head = 1
+    local visited = 0
+    while head <= #queue and visited < 1500 do
+        local node = queue[head]
+        head += 1
+        visited += 1
+        for _, c in ipairs(node:GetChildren()) do
+            if c.Name == "Slapples" and (c:IsA("Folder") or c:IsA("Model")) then
+                return c
+            end
+            if c:IsA("Folder") or c:IsA("Model") then
+                if #queue < 512 then
+                    queue[#queue + 1] = c
+                end
+            end
+        end
+    end
+    return nil
+end
+
+local lastArenaAttempt = 0
+local function ensureInArena()
+    local char = LocalPlayer.Character
+    if not char then
+        return false
+    end
+    if char:FindFirstChild("entered") then
+        return true
+    end
+    local now = tick()
+    if now - lastArenaAttempt < 2 then
+        return false
+    end
+    lastArenaAttempt = now
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    local lobby = workspace:FindFirstChild("Lobby")
+    local pad = lobby and lobby:FindFirstChild("Teleport1")
+    if not hrp or not pad or type(firetouchinterest) ~= "function" then
+        return false
+    end
+    local ok1 = pcall(firetouchinterest, hrp, pad, 0)
+    local ok2 = pcall(firetouchinterest, hrp, pad, 1)
+    if ok1 or ok2 then
+        arenaHits += 1
+    end
+    return char:FindFirstChild("entered") ~= nil
+end
+
 local function collectSlapples()
+    local folder = findSlapplesFolder()
+    folderFound = folder ~= nil
+    if not folder then
+        return 0, false
+    end
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
-    local hits = 0
-    local visited = 0
-
-    local function handleSlapple(obj)
-        local did = false
-        for _, d in ipairs(obj:GetDescendants()) do
-            if d:IsA("ProximityPrompt") and type(fireproximityprompt) == "function" then
-                pcall(fireproximityprompt, d)
-                did = true
-            elseif hrp and d:IsA("BasePart") and type(firetouchinterest) == "function" then
-                local nm = d.Name:lower()
-                if nm == "glove" or nm == "slapnotifier" or nm == "slapple" or nm == "handle" then
-                    pcall(firetouchinterest, d, hrp, 0)
-                    pcall(firetouchinterest, d, hrp, 1)
-                    did = true
-                end
-            end
-        end
-        if did then
-            hits += 1
-        end
+    if not hrp then
+        return 0, true
     end
-
-    for _, top in ipairs(workspace:GetChildren()) do
-        if visited > 2000 then
+    local hits = 0
+    local scanned = 0
+    for _, slapple in ipairs(folder:GetChildren()) do
+        scanned += 1
+        if scanned > 200 then
             break
         end
-        visited += 1
-        if top:IsA("Model") and top.Name:lower():find("slapple", 1, true) then
-            handleSlapple(top)
-        elseif top:IsA("Folder") or top:IsA("Model") then
-            for _, c in ipairs(top:GetChildren()) do
-                visited += 1
-                if c:IsA("Model") and c.Name:lower():find("slapple", 1, true) then
-                    handleSlapple(c)
-                end
+        local part = nil
+        if slapple:IsA("BasePart") then
+            part = slapple
+        else
+            local g = slapple:FindFirstChild("Glove")
+            if g and g:IsA("BasePart") then
+                part = g
+            end
+        end
+        if part then
+            local touched = false
+            if type(firetouchinterest) == "function" then
+                local ok1 = pcall(firetouchinterest, hrp, part, 0)
+                local ok2 = pcall(firetouchinterest, hrp, part, 1)
+                touched = ok1 or ok2
+            end
+            if not touched and type(firetouchinterest) == "function" then
+                pcall(firetouchinterest, hrp, part, 0)
+                pcall(firetouchinterest, hrp, part, 1)
+                touched = true
+            end
+            if touched then
+                hits += 1
             end
         end
     end
-
-    return hits
+    return hits, true
 end
 
 task.spawn(function()
     while alive and gui.Parent do
         if slappleToggle.on then
-            local ok, n = pcall(collectSlapples)
+            pcall(ensureInArena)
+            local ok, n, found = pcall(collectSlapples)
             sweeps += 1
-            if ok and n and n > 0 then
+            if ok and found and n and n > 0 then
                 collectedTotal += n
             end
             updateFarmLabel()
         end
-        task.wait(1.2)
+        task.wait(0.5)
     end
 end)
 
@@ -2273,7 +2192,7 @@ local iyBtn = mk("TextButton", {
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
     Text = "Load Infinite Yield now",
-    TextColor3 = C.accent2,
+    TextColor3 = C.accent,
     Font = Enum.Font.GothamBold,
     TextSize = isMobile and 13 or 14,
     AutoButtonColor = false,
@@ -2291,11 +2210,11 @@ iyBtn.MouseButton1Click:Connect(function()
     loadInfiniteYield()
 end)
 
-local addonsInfo = mk("TextLabel", {
+mk("TextLabel", {
     Size = UDim2.new(1, 0, 0, 44),
     Position = UDim2.fromOffset(6, 134),
     BackgroundTransparency = 1,
-    Text = "Toggles save between executions. Infinite Yield pulls from the EdgeIY master source. The Unload button in the top-right kills every connection, loop and GUI element this script made.",
+    Text = "Toggles save between executions. Infinite Yield pulls from the EdgeIY master source. The Unload button in the top-right kills every connection, loop and GUI element this script made. Drag the bottom-right corner grip to rescale the whole window.",
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
@@ -2314,11 +2233,11 @@ selectTab = function(id)
     for tid, btn in pairs(tabButtons) do
         local selected = (tid == id)
         btn.BackgroundColor3 = selected and C.accent or C.card
-        btn.TextColor3 = selected and C.text or C.muted
+        btn.TextColor3 = selected and C.bg or C.muted
         local st = tabStrokes[tid]
         if st then
-            st.Color = selected and C.accent2 or C.stroke
-            st.Transparency = selected and 0.2 or 0.6
+            st.Color = selected and C.accent or C.stroke
+            st.Transparency = selected and 0 or 0.6
         end
         local ind = tabIndicators[tid]
         if ind then
@@ -2339,19 +2258,77 @@ local reopen = mk("TextButton", {
     AnchorPoint = Vector2.new(0.5, 0),
     BackgroundColor3 = C.accent,
     Text = "Open Glove Giver 5000",
-    TextColor3 = C.text,
+    TextColor3 = C.bg,
     Font = Enum.Font.GothamBold,
     TextSize = 13,
     AutoButtonColor = false,
     Visible = false,
+    ZIndex = 90,
 }, gui)
-reopen.ZIndex = 90
 corner(reopen, 19)
+stroke(reopen, C.stroke, 1, 0.2)
 
 reopen.MouseButton1Click:Connect(function()
     reopen.Visible = false
     window.Visible = true
 end)
+
+--// RESIZE GRIP
+
+local grip = mk("TextButton", {
+    Name = "ResizeGrip",
+    Size = UDim2.fromOffset(22, 22),
+    Position = UDim2.new(1, 0, 1, 0),
+    AnchorPoint = Vector2.new(1, 1),
+    BackgroundTransparency = 1,
+    Text = "",
+    AutoButtonColor = false,
+    ZIndex = 60,
+}, window)
+
+for i = 0, 2 do
+    mk("Frame", {
+        Size = UDim2.fromOffset(4 + i * 4, 2),
+        Position = UDim2.new(1, -(4 + i * 4), 1, -(5 + i * 5)),
+        AnchorPoint = Vector2.new(1, 1),
+        BackgroundColor3 = C.dim,
+        BorderSizePixel = 0,
+        ZIndex = 61,
+    }, grip)
+end
+
+local resizing = false
+local resizeStartScale = 1
+local resizeStart = Vector2.new(0, 0)
+
+grip.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        resizing = true
+        resizeStartScale = uiScale.Scale
+        resizeStart = input.Position
+        grip.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+        grip.BackgroundTransparency = 0.9
+    end
+end)
+
+track(UserInputService.InputChanged:Connect(function(input)
+    if not resizing or not gui.Parent then
+        return
+    end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - resizeStart
+        local avg = (delta.X / W + delta.Y / H) * 0.5
+        userScale = math.clamp(resizeStartScale + avg, MIN_SCALE, MAX_SCALE)
+        applyScale()
+    end
+end))
+
+track(UserInputService.InputEnded:Connect(function(input)
+    if resizing and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+        resizing = false
+        grip.BackgroundTransparency = 1
+    end
+end))
 
 --// COLLAPSE / CLOSE / UNLOAD
 
@@ -2367,8 +2344,10 @@ local function setCollapsed(state)
     end
     statusLabel.Visible = not state
     statusDot.Visible = not state
+    local s = uiScale.Scale
+    local target = state and UDim2.fromOffset(W * s, HEADER_H * s) or UDim2.fromOffset(W * s, H * s)
     TweenService:Create(window, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-        Size = UDim2.fromOffset(W, state and HEADER_H or H),
+        Size = target,
     }):Play()
 end
 
@@ -2415,12 +2394,11 @@ track(UserInputService.InputChanged:Connect(function(input)
     end
     if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
         local delta = input.Position - dragStart
-        local s = uiScale.Scale
         window.Position = UDim2.new(
             startPos.X.Scale,
-            startPos.X.Offset + delta.X / s,
+            startPos.X.Offset + delta.X,
             startPos.Y.Scale,
-            startPos.Y.Offset + delta.Y / s
+            startPos.Y.Offset + delta.Y
         )
     end
 end))
@@ -2478,20 +2456,6 @@ track(UserInputService.InputBegan:Connect(function(input, processed)
     end
 end))
 
---// TITLE COLOR CYCLE
-
-task.spawn(function()
-    local cycle = { C.accent, C.accent2, Color3.fromRGB(255, 107, 129), Color3.fromRGB(255, 196, 84) }
-    local i = 1
-    while alive and gui.Parent do
-        i = (i % #cycle) + 1
-        TweenService:Create(title, TweenInfo.new(1.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-            TextColor3 = cycle[i],
-        }):Play()
-        task.wait(1.6)
-    end
-end)
-
 selectTab("gloves")
 
 env.GG5000Cleanup = function()
@@ -2518,7 +2482,7 @@ task.defer(function()
     end
 end)
 
---// AUTO-RUN CHECK (kept from original)
+--// AUTO-RUN CHECK
 
 local success, err = pcall(function()
     local MarketplaceService = game:GetService("MarketplaceService")
