@@ -1,0 +1,673 @@
+--// MORTEM BOW AIMBOT — steers Arrow parts under workspace.Explosions
+-- Arrow path seen in Explorer: Workspace.Explosions.Model.Arrow
+-- Master toggle defaults OFF; nothing runs or selects automatically.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local LocalPlayer = Players.LocalPlayer
+local env = (type(getgenv) == "function" and getgenv()) or _G
+
+if type(env.MortemBowCleanup) == "function" then
+    pcall(env.MortemBowCleanup)
+end
+
+local CONFIG = {
+    arrowSpeed = 420,     -- studs/sec while steering the arrow
+    hitRadius = 4,        -- snap arrow onto body part inside this distance
+    scanInterval = 0.05,  -- seconds between arrow rescans
+    maxScan = 2500,       -- descendant scan ceiling
+    maxArrows = 24,
+}
+
+local BODY_PARTS = {
+    "Head",
+    "HumanoidRootPart",
+    "UpperTorso",
+    "LowerTorso",
+    "Left Arm",
+    "Right Arm",
+    "Left Leg",
+    "Right Leg",
+}
+
+local state = {
+    aimbot = false,        -- master toggle: OFF on execute, nothing automatic
+    lockSelected = true,   -- ON = only selected player, OFF = all players (nearest to arrow)
+    selectedPlayer = nil,
+    bodyPart = "Head",
+}
+
+local C = {
+    bg = Color3.fromRGB(10, 10, 10),
+    panel = Color3.fromRGB(16, 16, 16),
+    card = Color3.fromRGB(26, 26, 26),
+    stroke = Color3.fromRGB(58, 58, 58),
+    text = Color3.fromRGB(245, 245, 245),
+    muted = Color3.fromRGB(150, 150, 150),
+    dim = Color3.fromRGB(110, 110, 110),
+    on = Color3.fromRGB(235, 235, 235),
+}
+
+local function mk(class, props, parent)
+    local inst = Instance.new(class)
+    for k, v in pairs(props or {}) do
+        inst[k] = v
+    end
+    if parent then
+        inst.Parent = parent
+    end
+    return inst
+end
+
+local function corner(inst, r)
+    return mk("UICorner", { CornerRadius = UDim.new(0, r) }, inst)
+end
+
+local function stroke(inst, color, thick, transp)
+    return mk("UIStroke", {
+        Color = color or C.stroke,
+        Thickness = thick or 1,
+        Transparency = transp or 0,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, inst)
+end
+
+local function paintStroke(st, active)
+    if not st then
+        return
+    end
+    st.Color = active and C.on or C.stroke
+    st.Transparency = active and 0 or 0.5
+end
+
+--// GUI
+
+local gui = mk("ScreenGui", {
+    Name = "MortemBowAimbot",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    DisplayOrder = 60,
+}, LocalPlayer:WaitForChild("PlayerGui"))
+
+local window = mk("Frame", {
+    Size = UDim2.fromOffset(328, 528),
+    Position = UDim2.fromScale(0.5, 0.5),
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    BackgroundColor3 = C.panel,
+    BorderSizePixel = 0,
+    ClipsDescendants = true,
+}, gui)
+corner(window, 14)
+stroke(window, C.stroke, 1, 0.2)
+
+local header = mk("Frame", {
+    Size = UDim2.new(1, 0, 0, 38),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+}, window)
+corner(header, 14)
+
+mk("TextLabel", {
+    Size = UDim2.new(1, -84, 1, 0),
+    Position = UDim2.fromOffset(14, 0),
+    BackgroundTransparency = 1,
+    Text = "MORTEM BOW AIMBOT",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 13,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, header)
+
+local closeBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(26, 22),
+    Position = UDim2.new(1, -36, 0.5, -11),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "×",
+    TextColor3 = C.muted,
+    Font = Enum.Font.GothamBold,
+    TextSize = 15,
+    AutoButtonColor = false,
+}, header)
+corner(closeBtn, 6)
+stroke(closeBtn, C.stroke, 1, 0.4)
+
+local aimBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(304, 42),
+    Position = UDim2.fromOffset(12, 46),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "AIMBOT: OFF",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    AutoButtonColor = false,
+}, window)
+corner(aimBtn, 10)
+local aimStroke = stroke(aimBtn, C.stroke, 1, 0.5)
+
+local lockBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(304, 34),
+    Position = UDim2.fromOffset(12, 94),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "TARGET LOCK: SELECTED ONLY (ON)",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    AutoButtonColor = false,
+}, window)
+corner(lockBtn, 10)
+local lockStroke = stroke(lockBtn, C.stroke, 1, 0.5)
+
+local targetLbl = mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 18),
+    Position = UDim2.fromOffset(14, 136),
+    BackgroundTransparency = 1,
+    Text = "Selected target: none",
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextTruncate = Enum.TextTruncate.AtEnd,
+}, window)
+
+local playerList = mk("ScrollingFrame", {
+    Size = UDim2.fromOffset(304, 122),
+    Position = UDim2.fromOffset(12, 158),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    ScrollBarThickness = 4,
+    ScrollBarImageColor3 = C.muted,
+    CanvasSize = UDim2.new(0, 0, 0, 0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y,
+    ScrollingDirection = Enum.ScrollingDirection.Y,
+}, window)
+corner(playerList, 9)
+stroke(playerList, C.stroke, 1, 0.5)
+
+mk("UIListLayout", {
+    Padding = UDim.new(0, 4),
+    SortOrder = Enum.SortOrder.LayoutOrder,
+    FillDirection = Enum.FillDirection.Vertical,
+}, playerList)
+
+mk("UIPadding", {
+    PaddingTop = UDim.new(0, 6),
+    PaddingBottom = UDim.new(0, 6),
+    PaddingLeft = UDim.new(0, 6),
+    PaddingRight = UDim.new(0, 6),
+}, playerList)
+
+local bodyLbl = mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 18),
+    Position = UDim2.fromOffset(14, 286),
+    BackgroundTransparency = 1,
+    Text = "Body part: Head",
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, window)
+
+local partsFrame = mk("Frame", {
+    Size = UDim2.fromOffset(304, 130),
+    Position = UDim2.fromOffset(12, 308),
+    BackgroundTransparency = 1,
+}, window)
+
+local partButtons = {}
+
+local function paintParts()
+    for name, item in pairs(partButtons) do
+        local active = name == state.bodyPart
+        item.btn.BackgroundColor3 = active and C.on or C.card
+        item.btn.TextColor3 = active and C.panel or C.muted
+        paintStroke(item.st, active)
+    end
+end
+
+for i, partName in ipairs(BODY_PARTS) do
+    local col = (i - 1) % 2
+    local row = math.floor((i - 1) / 2)
+    local btn = mk("TextButton", {
+        Size = UDim2.fromOffset(148, 28),
+        Position = UDim2.fromOffset(col * 156, row * 34),
+        BackgroundColor3 = C.card,
+        BorderSizePixel = 0,
+        Text = partName,
+        TextColor3 = C.muted,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 12,
+        AutoButtonColor = false,
+    }, partsFrame)
+    corner(btn, 8)
+    local st = stroke(btn, C.stroke, 1, 0.6)
+    partButtons[partName] = { btn = btn, st = st }
+    btn.MouseButton1Click:Connect(function()
+        state.bodyPart = partName
+        bodyLbl.Text = "Body part: " .. partName
+        paintParts()
+    end)
+end
+
+local statusLbl = mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 34),
+    Position = UDim2.fromOffset(12, 446),
+    BackgroundTransparency = 1,
+    Text = "AIMBOT off. Toggle on to steer arrows.",
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, window)
+
+mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 32),
+    Position = UDim2.fromOffset(12, 486),
+    BackgroundTransparency = 1,
+    Text = "Steers Arrow parts under workspace.Explosions toward the chosen body part. No auto-fire, no auto-select.",
+    TextColor3 = C.dim,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, window)
+
+--// TARGET RESOLUTION
+
+local function isAliveTarget(plr)
+    if not plr or plr == LocalPlayer or plr.Parent ~= Players then
+        return false
+    end
+    local char = plr.Character
+    if not char then
+        return false
+    end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    return hum ~= nil and hum.Health > 0
+end
+
+local function resolveBodyPart(char)
+    if not char then
+        return nil
+    end
+    local function firstPart(...)
+        for _, name in ipairs({ ... }) do
+            local p = char:FindFirstChild(name)
+            if p and p:IsA("BasePart") then
+                return p
+            end
+        end
+        return nil
+    end
+    local want = state.bodyPart
+    local part
+    if want == "Head" then
+        part = firstPart("Head", "HumanoidRootPart")
+    elseif want == "HumanoidRootPart" then
+        part = firstPart("HumanoidRootPart", "Torso", "UpperTorso", "Head")
+    elseif want == "UpperTorso" then
+        part = firstPart("UpperTorso", "Torso", "HumanoidRootPart", "Head")
+    elseif want == "LowerTorso" then
+        part = firstPart("LowerTorso", "Torso", "HumanoidRootPart", "Head")
+    elseif want == "Left Arm" then
+        part = firstPart("Left Arm", "LeftUpperArm", "LeftLowerArm", "LeftHand", "HumanoidRootPart")
+    elseif want == "Right Arm" then
+        part = firstPart("Right Arm", "RightUpperArm", "RightLowerArm", "RightHand", "HumanoidRootPart")
+    elseif want == "Left Leg" then
+        part = firstPart("Left Leg", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "HumanoidRootPart")
+    elseif want == "Right Leg" then
+        part = firstPart("Right Leg", "RightUpperLeg", "RightLowerLeg", "RightFoot", "HumanoidRootPart")
+    else
+        part = firstPart(want, "HumanoidRootPart")
+    end
+    return part or char:FindFirstChild("HumanoidRootPart") or char.PrimaryPart
+end
+
+local function nearestPlayerTo(pos)
+    local best, bestDist = nil, math.huge
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if isAliveTarget(plr) then
+            local part = resolveBodyPart(plr.Character)
+            if part then
+                local dist = (part.Position - pos).Magnitude
+                if dist < bestDist then
+                    bestDist = dist
+                    best = plr
+                end
+            end
+        end
+    end
+    return best
+end
+
+--// ARROW SCAN + STEERING
+
+local function getArrowParts()
+    local parts = {}
+    local seen = {}
+    local scanned = 0
+    local function add(part)
+        if part and part.Parent and part:IsA("BasePart") and not seen[part] then
+            seen[part] = true
+            if #parts < CONFIG.maxArrows then
+                parts[#parts + 1] = part
+            end
+        end
+    end
+    local explosions = workspace:FindFirstChild("Explosions")
+    if explosions then
+        for _, d in ipairs(explosions:GetDescendants()) do
+            scanned += 1
+            if scanned > CONFIG.maxScan then
+                break
+            end
+            if d:IsA("BasePart") then
+                if d.Name == "Arrow" then
+                    add(d)
+                elseif d:FindFirstAncestor("Arrow") then
+                    add(d)
+                end
+            end
+        end
+    end
+    if #parts == 0 then
+        for _, child in ipairs(workspace:GetChildren()) do
+            if child:IsA("BasePart") and child.Name == "Arrow" then
+                add(child)
+            end
+        end
+    end
+    return parts
+end
+
+local function steerArrow(arrow, targetPart, dt)
+    if not arrow or not arrow.Parent or not targetPart or not targetPart.Parent then
+        return false
+    end
+    local origin = arrow.Position
+    local goal = targetPart.Position
+    local delta = goal - origin
+    local dist = delta.Magnitude
+    pcall(function()
+        arrow.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+        arrow.AssemblyAngularVelocity = Vector3.new(0, 0, 0)
+    end)
+    if dist <= CONFIG.hitRadius then
+        pcall(function()
+            arrow.CFrame = CFrame.new(goal)
+        end)
+        return true
+    end
+    local step = math.min(dist, CONFIG.arrowSpeed * dt)
+    local newPos = origin + delta.Unit * step
+    pcall(function()
+        arrow.CFrame = CFrame.lookAt(newPos, goal)
+    end)
+    return true
+end
+
+--// PLAYER LIST + SELECTION
+
+local playerButtons = {}
+local playerSignature = ""
+local updatePlayerVisuals
+local updateTargetLabel
+
+local function rebuildPlayerList()
+    local players = {}
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            players[#players + 1] = plr
+        end
+    end
+    table.sort(players, function(a, b)
+        return a.Name:lower() < b.Name:lower()
+    end)
+    local sig = ""
+    for _, plr in ipairs(players) do
+        sig = sig .. tostring(plr.UserId) .. ","
+    end
+    if sig == playerSignature then
+        return
+    end
+    playerSignature = sig
+    for _, entry in pairs(playerButtons) do
+        entry.btn:Destroy()
+    end
+    playerButtons = {}
+    if state.selectedPlayer and state.selectedPlayer.Parent ~= Players then
+        state.selectedPlayer = nil
+    end
+    for _, plr in ipairs(players) do
+        local btn = mk("TextButton", {
+            Size = UDim2.new(1, -12, 0, 26),
+            BackgroundColor3 = C.card,
+            BorderSizePixel = 0,
+            Text = plr.DisplayName .. " (@" .. plr.Name .. ")",
+            TextColor3 = C.muted,
+            Font = Enum.Font.Gotham,
+            TextSize = 12,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            AutoButtonColor = false,
+        }, playerList)
+        corner(btn, 6)
+        local st = stroke(btn, C.stroke, 1, 0.6)
+        mk("UIPadding", { PaddingLeft = UDim.new(0, 10) }, btn)
+        btn.MouseButton1Click:Connect(function()
+            if plr.Parent == Players then
+                state.selectedPlayer = plr
+                updatePlayerVisuals()
+                updateTargetLabel()
+            end
+        end)
+        playerButtons[plr.UserId] = { btn = btn, st = st, plr = plr }
+    end
+    updatePlayerVisuals()
+end
+
+updatePlayerVisuals = function()
+    for _, entry in pairs(playerButtons) do
+        local selected = state.selectedPlayer == entry.plr and entry.plr.Parent == Players
+        entry.btn.BackgroundColor3 = selected and C.on or C.card
+        entry.btn.TextColor3 = selected and C.panel or C.muted
+        paintStroke(entry.st, selected)
+    end
+end
+
+updateTargetLabel = function()
+    local plr = state.selectedPlayer
+    if plr and plr.Parent == Players then
+        targetLbl.Text = "Selected target: " .. plr.DisplayName .. " (@" .. plr.Name .. ")"
+    else
+        targetLbl.Text = "Selected target: none"
+    end
+end
+
+--// BUTTON STATE PAINT
+
+local function refreshAimButton()
+    aimBtn.Text = state.aimbot and "AIMBOT: ON" or "AIMBOT: OFF"
+    aimBtn.BackgroundColor3 = state.aimbot and C.on or C.card
+    aimBtn.TextColor3 = state.aimbot and C.panel or C.text
+    paintStroke(aimStroke, state.aimbot)
+end
+
+local function refreshLockButton()
+    if state.lockSelected then
+        lockBtn.Text = "TARGET LOCK: SELECTED ONLY (ON)"
+    else
+        lockBtn.Text = "TARGET LOCK: ALL PLAYERS (OFF)"
+    end
+    lockBtn.BackgroundColor3 = state.lockSelected and C.on or C.card
+    lockBtn.TextColor3 = state.lockSelected and C.panel or C.text
+    paintStroke(lockStroke, state.lockSelected)
+end
+
+aimBtn.MouseButton1Click:Connect(function()
+    state.aimbot = not state.aimbot
+    refreshAimButton()
+end)
+
+lockBtn.MouseButton1Click:Connect(function()
+    state.lockSelected = not state.lockSelected
+    refreshLockButton()
+end)
+
+--// MAIN LOOP
+
+local connections = {}
+local function track(conn)
+    connections[#connections + 1] = conn
+    return conn
+end
+
+local alive = true
+local arrowCache = {}
+local scanClock = 0
+local statusClock = 0
+
+track(RunService.RenderStepped:Connect(function(dt)
+    if not alive then
+        return
+    end
+    scanClock += dt
+    if scanClock >= CONFIG.scanInterval then
+        scanClock = 0
+        arrowCache = getArrowParts()
+    end
+
+    if not state.aimbot then
+        statusClock += dt
+        if statusClock >= 0.2 then
+            statusClock = 0
+            statusLbl.Text = "AIMBOT off. Toggle on to steer arrows."
+        end
+        return
+    end
+
+    local live = {}
+    for _, arrow in ipairs(arrowCache) do
+        if arrow and arrow.Parent then
+            live[#live + 1] = arrow
+        end
+    end
+    arrowCache = live
+
+    local selected = state.selectedPlayer
+    if state.lockSelected and not isAliveTarget(selected) then
+        statusClock += dt
+        if statusClock >= 0.2 then
+            statusClock = 0
+            statusLbl.Text = "LOCK = SELECTED, but no valid player is selected. Pick a player below."
+        end
+        return
+    end
+
+    local steered = 0
+    local targetLabel = "-"
+    for _, arrow in ipairs(arrowCache) do
+        local targetPlr
+        if state.lockSelected then
+            targetPlr = selected
+        else
+            targetPlr = nearestPlayerTo(arrow.Position)
+        end
+        if targetPlr then
+            local part = resolveBodyPart(targetPlr.Character)
+            if part and steerArrow(arrow, part, dt) then
+                steered += 1
+                targetLabel = targetPlr.Name .. "." .. part.Name
+            end
+        end
+    end
+
+    statusClock += dt
+    if statusClock >= 0.15 then
+        statusClock = 0
+        if steered > 0 then
+            statusLbl.Text = string.format("ON — steering %d arrow(s) -> %s", steered, targetLabel)
+        elseif state.lockSelected then
+            statusLbl.Text = "ON — waiting for an Arrow under workspace.Explosions..."
+        else
+            statusLbl.Text = "ON — waiting for Arrow + valid player..."
+        end
+    end
+end))
+
+task.spawn(function()
+    while alive and gui.Parent do
+        rebuildPlayerList()
+        updateTargetLabel()
+        updatePlayerVisuals()
+        task.wait(1)
+    end
+end)
+
+--// DRAG BY HEADER
+
+local dragging = false
+local dragStart, startPos
+
+header.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = window.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+            end
+        end)
+    end
+end)
+
+track(UserInputService.InputChanged:Connect(function(input)
+    if not dragging or not gui.Parent then
+        return
+    end
+    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - dragStart
+        window.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset + delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset + delta.Y
+        )
+    end
+end))
+
+--// CLEANUP
+
+env.MortemBowCleanup = function()
+    alive = false
+    for _, conn in ipairs(connections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    connections = {}
+    if gui then
+        gui:Destroy()
+    end
+end
+
+closeBtn.MouseButton1Click:Connect(function()
+    if type(env.MortemBowCleanup) == "function" then
+        pcall(env.MortemBowCleanup)
+    end
+end)
+
+--// INIT
+
+refreshAimButton()
+refreshLockButton()
+paintParts()
+rebuildPlayerList()
+updateTargetLabel()
