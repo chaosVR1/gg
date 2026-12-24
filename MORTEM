@@ -1,6 +1,6 @@
---// MORTEM BOW AIMBOT v3 — silent aim via workspace:Raycast redirect
--- The bow's hit is resolved by a client Raycast; this redirects that cast toward
--- the chosen body part only while AIMBOT is ON and a bow tool is equipped.
+--// MORTEM BOW AIMBOT + ESP v4 — separate AimBot / ESP tabs
+-- Aimbot tab: silent aim via workspace:Raycast redirect (manual toggle only).
+-- ESP tab: Name ESP, Chams ESP, Hitbox Extender ported from the pasted hub.
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -25,7 +25,15 @@ local CONFIG = {
         mortembow = true,
         bow = true,
     },
+    hitboxSizeMin = 5,
+    hitboxSizeMax = 17,
+    hitboxSizeDefault = 15,
+    hitboxAlphaDefault = 0.6,
+    hitboxAlphaStep = 0.05,
 }
+
+local ESP_TAG_NAME = "EZRU_Tag"
+local ESP_CHAMS_NAME = "EZRU_Chams"
 
 local BODY_PARTS = {
     "Head",
@@ -47,6 +55,15 @@ local state = {
     targetPart = nil,
     targetPlayer = nil,
     hookOk = false,
+    activeTab = "aim",
+}
+
+local esp = {
+    nameEsp = false,
+    chams = false,
+    hitbox = false,
+    hitboxSize = CONFIG.hitboxSizeDefault,
+    hitboxTransparency = CONFIG.hitboxAlphaDefault,
 }
 
 local C = {
@@ -102,8 +119,8 @@ local gui = mk("ScreenGui", {
 }, LocalPlayer:WaitForChild("PlayerGui"))
 
 local window = mk("Frame", {
-    Size = UDim2.fromOffset(328, 574),
-    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(328, 606),
+    Position = UDim2.fromScale(0.5, 0.4),
     AnchorPoint = Vector2.new(0.5, 0.5),
     BackgroundColor3 = C.panel,
     BorderSizePixel = 0,
@@ -123,7 +140,7 @@ mk("TextLabel", {
     Size = UDim2.new(1, -84, 1, 0),
     Position = UDim2.fromOffset(14, 0),
     BackgroundTransparency = 1,
-    Text = "MORTEM BOW AIMBOT",
+    Text = "MORTEM BOW AIMBOT + ESP",
     TextColor3 = C.text,
     Font = Enum.Font.GothamBold,
     TextSize = 13,
@@ -144,9 +161,77 @@ local closeBtn = mk("TextButton", {
 corner(closeBtn, 6)
 stroke(closeBtn, C.stroke, 1, 0.4)
 
+--// TABS
+
+local aimTab = mk("TextButton", {
+    Size = UDim2.fromOffset(150, 30),
+    Position = UDim2.fromOffset(12, 44),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "AIMBOT",
+    TextColor3 = C.muted,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    AutoButtonColor = false,
+}, window)
+corner(aimTab, 8)
+local aimTabStroke = stroke(aimTab, C.stroke, 1, 0.5)
+
+local espTab = mk("TextButton", {
+    Size = UDim2.fromOffset(150, 30),
+    Position = UDim2.fromOffset(166, 44),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "ESP",
+    TextColor3 = C.muted,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    AutoButtonColor = false,
+}, window)
+corner(espTab, 8)
+local espTabStroke = stroke(espTab, C.stroke, 1, 0.5)
+
+local contentAim = mk("Frame", {
+    Name = "AimTab",
+    Size = UDim2.fromOffset(328, 514),
+    Position = UDim2.fromOffset(0, 80),
+    BackgroundTransparency = 1,
+}, window)
+
+local contentEsp = mk("Frame", {
+    Name = "EspTab",
+    Size = UDim2.fromOffset(328, 514),
+    Position = UDim2.fromOffset(0, 80),
+    BackgroundTransparency = 1,
+    Visible = false,
+}, window)
+
+local function selectMainTab(tab)
+    state.activeTab = tab
+    local onAim = tab == "aim"
+    contentAim.Visible = onAim
+    contentEsp.Visible = not onAim
+    aimTab.BackgroundColor3 = onAim and C.on or C.card
+    aimTab.TextColor3 = onAim and C.panel or C.muted
+    espTab.BackgroundColor3 = onAim and C.card or C.on
+    espTab.TextColor3 = onAim and C.muted or C.panel
+    paintStroke(aimTabStroke, onAim)
+    paintStroke(espTabStroke, not onAim)
+end
+
+aimTab.MouseButton1Click:Connect(function()
+    selectMainTab("aim")
+end)
+
+espTab.MouseButton1Click:Connect(function()
+    selectMainTab("esp")
+end)
+
+--// AIMBOT TAB
+
 local aimBtn = mk("TextButton", {
     Size = UDim2.fromOffset(304, 42),
-    Position = UDim2.fromOffset(12, 46),
+    Position = UDim2.fromOffset(12, 0),
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
     Text = "AIMBOT: OFF",
@@ -154,13 +239,13 @@ local aimBtn = mk("TextButton", {
     Font = Enum.Font.GothamBold,
     TextSize = 14,
     AutoButtonColor = false,
-}, window)
+}, contentAim)
 corner(aimBtn, 10)
 local aimStroke = stroke(aimBtn, C.stroke, 1, 0.5)
 
 local lockBtn = mk("TextButton", {
     Size = UDim2.fromOffset(304, 34),
-    Position = UDim2.fromOffset(12, 94),
+    Position = UDim2.fromOffset(12, 48),
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
     Text = "TARGET LOCK: SELECTED ONLY (ON)",
@@ -168,13 +253,13 @@ local lockBtn = mk("TextButton", {
     Font = Enum.Font.GothamBold,
     TextSize = 12,
     AutoButtonColor = false,
-}, window)
+}, contentAim)
 corner(lockBtn, 10)
 local lockStroke = stroke(lockBtn, C.stroke, 1, 0.5)
 
 local targetLbl = mk("TextLabel", {
     Size = UDim2.fromOffset(304, 18),
-    Position = UDim2.fromOffset(14, 136),
+    Position = UDim2.fromOffset(14, 90),
     BackgroundTransparency = 1,
     Text = "Selected target: none",
     TextColor3 = C.muted,
@@ -182,11 +267,11 @@ local targetLbl = mk("TextLabel", {
     TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextTruncate = Enum.TextTruncate.AtEnd,
-}, window)
+}, contentAim)
 
 local playerList = mk("ScrollingFrame", {
     Size = UDim2.fromOffset(304, 116),
-    Position = UDim2.fromOffset(12, 158),
+    Position = UDim2.fromOffset(12, 112),
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
     ScrollBarThickness = 4,
@@ -194,7 +279,7 @@ local playerList = mk("ScrollingFrame", {
     CanvasSize = UDim2.new(0, 0, 0, 0),
     AutomaticCanvasSize = Enum.AutomaticSize.Y,
     ScrollingDirection = Enum.ScrollingDirection.Y,
-}, window)
+}, contentAim)
 corner(playerList, 9)
 stroke(playerList, C.stroke, 1, 0.5)
 
@@ -213,20 +298,20 @@ mk("UIPadding", {
 
 local bodyLbl = mk("TextLabel", {
     Size = UDim2.fromOffset(304, 18),
-    Position = UDim2.fromOffset(14, 280),
+    Position = UDim2.fromOffset(14, 234),
     BackgroundTransparency = 1,
     Text = "Body part: Head",
     TextColor3 = C.muted,
     Font = Enum.Font.Gotham,
     TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left,
-}, window)
+}, contentAim)
 
 local partsFrame = mk("Frame", {
     Size = UDim2.fromOffset(304, 130),
-    Position = UDim2.fromOffset(12, 302),
+    Position = UDim2.fromOffset(12, 256),
     BackgroundTransparency = 1,
-}, window)
+}, contentAim)
 
 local partButtons = {}
 
@@ -265,18 +350,18 @@ end
 
 local fovLbl = mk("TextLabel", {
     Size = UDim2.fromOffset(168, 24),
-    Position = UDim2.fromOffset(14, 438),
+    Position = UDim2.fromOffset(14, 392),
     BackgroundTransparency = 1,
     Text = "FOV radius: " .. state.fov .. " px",
     TextColor3 = C.muted,
     Font = Enum.Font.Gotham,
     TextSize = 11,
     TextXAlignment = Enum.TextXAlignment.Left,
-}, window)
+}, contentAim)
 
 local fovMinus = mk("TextButton", {
     Size = UDim2.fromOffset(52, 24),
-    Position = UDim2.fromOffset(190, 438),
+    Position = UDim2.fromOffset(190, 392),
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
     Text = "-",
@@ -284,13 +369,13 @@ local fovMinus = mk("TextButton", {
     Font = Enum.Font.GothamBold,
     TextSize = 14,
     AutoButtonColor = false,
-}, window)
+}, contentAim)
 corner(fovMinus, 7)
 stroke(fovMinus, C.stroke, 1, 0.5)
 
 local fovPlus = mk("TextButton", {
     Size = UDim2.fromOffset(68, 24),
-    Position = UDim2.fromOffset(248, 438),
+    Position = UDim2.fromOffset(248, 392),
     BackgroundColor3 = C.card,
     BorderSizePixel = 0,
     Text = "+",
@@ -298,13 +383,13 @@ local fovPlus = mk("TextButton", {
     Font = Enum.Font.GothamBold,
     TextSize = 14,
     AutoButtonColor = false,
-}, window)
+}, contentAim)
 corner(fovPlus, 7)
 stroke(fovPlus, C.stroke, 1, 0.5)
 
 local statusLbl = mk("TextLabel", {
     Size = UDim2.fromOffset(304, 40),
-    Position = UDim2.fromOffset(12, 468),
+    Position = UDim2.fromOffset(12, 422),
     BackgroundTransparency = 1,
     Text = "AIMBOT off. Toggle on to arm the raycast redirect.",
     TextColor3 = C.muted,
@@ -313,11 +398,11 @@ local statusLbl = mk("TextLabel", {
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
-}, window)
+}, contentAim)
 
 mk("TextLabel", {
-    Size = UDim2.fromOffset(304, 50),
-    Position = UDim2.fromOffset(12, 512),
+    Size = UDim2.fromOffset(304, 46),
+    Position = UDim2.fromOffset(12, 466),
     BackgroundTransparency = 1,
     Text = "Hooks workspace:Raycast while AIMBOT is ON and a bow tool is equipped, then sends the cast straight to the chosen body part of the target. No auto-fire, no auto-select.",
     TextColor3 = C.dim,
@@ -326,7 +411,194 @@ mk("TextLabel", {
     TextWrapped = true,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextYAlignment = Enum.TextYAlignment.Top,
-}, window)
+}, contentAim)
+
+--// ESP TAB
+
+local nameBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(304, 42),
+    Position = UDim2.fromOffset(12, 0),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "NAME ESP: OFF",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    AutoButtonColor = false,
+}, contentEsp)
+corner(nameBtn, 10)
+local nameStroke = stroke(nameBtn, C.stroke, 1, 0.5)
+
+mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 24),
+    Position = UDim2.fromOffset(14, 44),
+    BackgroundTransparency = 1,
+    Text = "Hub port: white BillboardGui name tag on every other player's Head, AlwaysOnTop, 2 studs up.",
+    TextColor3 = C.dim,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, contentEsp)
+
+local chamsBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(304, 42),
+    Position = UDim2.fromOffset(12, 74),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "CHAMS ESP: OFF",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    AutoButtonColor = false,
+}, contentEsp)
+corner(chamsBtn, 10)
+local chamsStroke = stroke(chamsBtn, C.stroke, 1, 0.5)
+
+mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 24),
+    Position = UDim2.fromOffset(14, 118),
+    BackgroundTransparency = 1,
+    Text = "Hub port: Highlight on every other player's character, white outline, fully transparent fill.",
+    TextColor3 = C.dim,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, contentEsp)
+
+local hitboxBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(304, 42),
+    Position = UDim2.fromOffset(12, 148),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "HITBOX EXTENDER: OFF",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    AutoButtonColor = false,
+}, contentEsp)
+corner(hitboxBtn, 10)
+local hitboxStroke = stroke(hitboxBtn, C.stroke, 1, 0.5)
+
+mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 24),
+    Position = UDim2.fromOffset(14, 192),
+    BackgroundTransparency = 1,
+    Text = "Hub port: resizes other players' Heads into red neon cubes (size + alpha adjustable). Resets on off.",
+    TextColor3 = C.dim,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, contentEsp)
+
+local sizeLbl = mk("TextLabel", {
+    Size = UDim2.fromOffset(168, 24),
+    Position = UDim2.fromOffset(14, 228),
+    BackgroundTransparency = 1,
+    Text = "Hitbox size: " .. esp.hitboxSize,
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, contentEsp)
+
+local sizeMinus = mk("TextButton", {
+    Size = UDim2.fromOffset(52, 24),
+    Position = UDim2.fromOffset(190, 228),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "-",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    AutoButtonColor = false,
+}, contentEsp)
+corner(sizeMinus, 7)
+stroke(sizeMinus, C.stroke, 1, 0.5)
+
+local sizePlus = mk("TextButton", {
+    Size = UDim2.fromOffset(68, 24),
+    Position = UDim2.fromOffset(248, 228),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "+",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    AutoButtonColor = false,
+}, contentEsp)
+corner(sizePlus, 7)
+stroke(sizePlus, C.stroke, 1, 0.5)
+
+local alphaLbl = mk("TextLabel", {
+    Size = UDim2.fromOffset(168, 24),
+    Position = UDim2.fromOffset(14, 258),
+    BackgroundTransparency = 1,
+    Text = string.format("Hitbox alpha: %.2f", esp.hitboxTransparency),
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextXAlignment = Enum.TextXAlignment.Left,
+}, contentEsp)
+
+local alphaMinus = mk("TextButton", {
+    Size = UDim2.fromOffset(52, 24),
+    Position = UDim2.fromOffset(190, 258),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "-",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    AutoButtonColor = false,
+}, contentEsp)
+corner(alphaMinus, 7)
+stroke(alphaMinus, C.stroke, 1, 0.5)
+
+local alphaPlus = mk("TextButton", {
+    Size = UDim2.fromOffset(68, 24),
+    Position = UDim2.fromOffset(248, 258),
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "+",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 14,
+    AutoButtonColor = false,
+}, contentEsp)
+corner(alphaPlus, 7)
+stroke(alphaPlus, C.stroke, 1, 0.5)
+
+local espStatus = mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 34),
+    Position = UDim2.fromOffset(12, 292),
+    BackgroundTransparency = 1,
+    Text = "ESP off. Nothing is drawn until you flip a toggle.",
+    TextColor3 = C.muted,
+    Font = Enum.Font.Gotham,
+    TextSize = 11,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, contentEsp)
+
+mk("TextLabel", {
+    Size = UDim2.fromOffset(304, 120),
+    Position = UDim2.fromOffset(12, 334),
+    BackgroundTransparency = 1,
+    Text = "Ripped from the pasted hub's Visual/Combat player overlays: Name ESP (EZRU_Tag BillboardGui), Chams ESP (EZRU_Chams Highlight), Hitbox Extender (red neon Head cube, size 5-17, alpha 0-1). All toggles start OFF, track CharacterAdded respawns, skip the local player, and clean up every tag/cham/hitbox on toggle off or close. Hub cosmetics (jump circle, kill effects, aura, C4/crate visuals, cooldown indicators) were left out.",
+    TextColor3 = C.dim,
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextWrapped = true,
+    TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top,
+}, contentEsp)
 
 --// TARGET RESOLUTION
 
@@ -540,6 +812,169 @@ local function installRaycastHook()
     return false
 end
 
+--// ESP — NAME TAGS + CHAMS (hub port)
+
+local espConnections = {}
+local espTracked = {}
+
+local function trackEsp(conn)
+    espConnections[#espConnections + 1] = conn
+    return conn
+end
+
+local function createNameTag(char)
+    if not char then
+        return
+    end
+    local head = char:FindFirstChild("Head")
+    if not head then
+        return
+    end
+    if head:FindFirstChild(ESP_TAG_NAME) then
+        head[ESP_TAG_NAME]:Destroy()
+    end
+    local tag = Instance.new("BillboardGui", head)
+    tag.Name = ESP_TAG_NAME
+    tag.Size = UDim2.new(0, 100, 0, 50)
+    tag.StudsOffset = Vector3.new(0, 2, 0)
+    tag.AlwaysOnTop = true
+    local label = Instance.new("TextLabel", tag)
+    label.BackgroundTransparency = 1
+    label.Size = UDim2.new(1, 0, 1, 0)
+    label.Text = char.Name
+    label.TextColor3 = Color3.new(1, 1, 1)
+    label.TextStrokeTransparency = 0
+    label.Font = Enum.Font.GothamBold
+    label.TextSize = 14
+end
+
+local function createChams(char)
+    if not char then
+        return
+    end
+    if char:FindFirstChild(ESP_CHAMS_NAME) then
+        char[ESP_CHAMS_NAME]:Destroy()
+    end
+    local highlight = Instance.new("Highlight", char)
+    highlight.Name = ESP_CHAMS_NAME
+    highlight.FillTransparency = 1
+    highlight.OutlineColor = Color3.new(1, 1, 1)
+    highlight.OutlineTransparency = 0
+end
+
+local function removeAllEsp(removeTags, removeChams)
+    for _, plr in ipairs(Players:GetPlayers()) do
+        local char = plr.Character
+        if char then
+            if removeTags then
+                local head = char:FindFirstChild("Head")
+                if head and head:FindFirstChild(ESP_TAG_NAME) then
+                    head[ESP_TAG_NAME]:Destroy()
+                end
+            end
+            if removeChams and char:FindFirstChild(ESP_CHAMS_NAME) then
+                char[ESP_CHAMS_NAME]:Destroy()
+            end
+        end
+    end
+end
+
+local function setupEspPlayer(plr)
+    if plr == LocalPlayer then
+        return
+    end
+    if not espTracked[plr] then
+        espTracked[plr] = true
+        trackEsp(plr.CharacterAdded:Connect(function(char)
+            task.wait(0.5)
+            if esp.nameEsp then
+                createNameTag(char)
+            end
+            if esp.chams then
+                createChams(char)
+            end
+        end))
+    end
+    if plr.Character then
+        if esp.nameEsp then
+            createNameTag(plr.Character)
+        end
+        if esp.chams then
+            createChams(plr.Character)
+        end
+    end
+end
+
+--// ESP — HITBOX EXTENDER (hub port)
+
+local hitboxConn = nil
+
+local function applyHitbox(head)
+    pcall(function()
+        head.Size = Vector3.new(esp.hitboxSize, esp.hitboxSize, esp.hitboxSize)
+        head.Transparency = esp.hitboxTransparency
+        head.BrickColor = BrickColor.new("Red")
+        head.Material = Enum.Material.Neon
+        head.CanCollide = false
+        head.Massless = true
+    end)
+end
+
+local function enableHitbox()
+    if hitboxConn then
+        hitboxConn:Disconnect()
+    end
+    hitboxConn = RunService.RenderStepped:Connect(function()
+        if not esp.hitbox then
+            return
+        end
+        for _, plr in ipairs(Players:GetPlayers()) do
+            if plr.Name ~= LocalPlayer.Name and plr.Character then
+                local head = plr.Character:FindFirstChild("Head")
+                if head then
+                    applyHitbox(head)
+                end
+            end
+        end
+    end)
+end
+
+local function refreshHitboxAlpha()
+    if not esp.hitbox then
+        return
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr.Name ~= LocalPlayer.Name and plr.Character then
+            pcall(function()
+                local head = plr.Character:FindFirstChild("Head")
+                if head then
+                    head.Transparency = esp.hitboxTransparency
+                end
+            end)
+        end
+    end
+end
+
+local function disableHitbox()
+    if hitboxConn then
+        hitboxConn:Disconnect()
+        hitboxConn = nil
+    end
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr.Name ~= LocalPlayer.Name and plr.Character then
+            pcall(function()
+                local head = plr.Character:FindFirstChild("Head")
+                if head then
+                    head.Size = Vector3.new(1, 1, 1)
+                    head.Transparency = 0
+                    head.CanCollide = true
+                    head.Massless = false
+                end
+            end)
+        end
+    end
+end
+
 --// PLAYER LIST + SELECTION
 
 local playerButtons = {}
@@ -642,6 +1077,39 @@ local function refreshFovLabel()
     fovLbl.Text = "FOV radius: " .. state.fov .. " px"
 end
 
+local function paintEspToggle(btn, st, on, baseText)
+    btn.Text = baseText .. (on and ": ON" or ": OFF")
+    btn.BackgroundColor3 = on and C.on or C.card
+    btn.TextColor3 = on and C.panel or C.text
+    paintStroke(st, on)
+end
+
+local function refreshEspButtons()
+    paintEspToggle(nameBtn, nameStroke, esp.nameEsp, "NAME ESP")
+    paintEspToggle(chamsBtn, chamsStroke, esp.chams, "CHAMS ESP")
+    paintEspToggle(hitboxBtn, hitboxStroke, esp.hitbox, "HITBOX EXTENDER")
+end
+
+local function refreshEspStatus()
+    if not esp.nameEsp and not esp.chams and not esp.hitbox then
+        espStatus.Text = "ESP off. Nothing is drawn until you flip a toggle."
+        return
+    end
+    espStatus.Text = string.format(
+        "Name %s  ·  Chams %s  ·  Hitbox %s [size %d, alpha %.2f]",
+        esp.nameEsp and "ON" or "OFF",
+        esp.chams and "ON" or "OFF",
+        esp.hitbox and "ON" or "OFF",
+        esp.hitboxSize,
+        esp.hitboxTransparency
+    )
+end
+
+local function refreshHitboxLabels()
+    sizeLbl.Text = "Hitbox size: " .. esp.hitboxSize
+    alphaLbl.Text = string.format("Hitbox alpha: %.2f", esp.hitboxTransparency)
+end
+
 aimBtn.MouseButton1Click:Connect(function()
     state.aimbot = not state.aimbot
     refreshAimButton()
@@ -660,6 +1128,69 @@ end)
 fovPlus.MouseButton1Click:Connect(function()
     state.fov = math.min(CONFIG.fovMax, state.fov + CONFIG.fovStep)
     refreshFovLabel()
+end)
+
+nameBtn.MouseButton1Click:Connect(function()
+    esp.nameEsp = not esp.nameEsp
+    if esp.nameEsp then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            setupEspPlayer(plr)
+        end
+    else
+        removeAllEsp(true, false)
+    end
+    refreshEspButtons()
+    refreshEspStatus()
+end)
+
+chamsBtn.MouseButton1Click:Connect(function()
+    esp.chams = not esp.chams
+    if esp.chams then
+        for _, plr in ipairs(Players:GetPlayers()) do
+            setupEspPlayer(plr)
+        end
+    else
+        removeAllEsp(false, true)
+    end
+    refreshEspButtons()
+    refreshEspStatus()
+end)
+
+hitboxBtn.MouseButton1Click:Connect(function()
+    esp.hitbox = not esp.hitbox
+    if esp.hitbox then
+        enableHitbox()
+    else
+        disableHitbox()
+    end
+    refreshEspButtons()
+    refreshEspStatus()
+end)
+
+sizeMinus.MouseButton1Click:Connect(function()
+    esp.hitboxSize = math.max(CONFIG.hitboxSizeMin, esp.hitboxSize - 1)
+    refreshHitboxLabels()
+    refreshEspStatus()
+end)
+
+sizePlus.MouseButton1Click:Connect(function()
+    esp.hitboxSize = math.min(CONFIG.hitboxSizeMax, esp.hitboxSize + 1)
+    refreshHitboxLabels()
+    refreshEspStatus()
+end)
+
+alphaMinus.MouseButton1Click:Connect(function()
+    esp.hitboxTransparency = math.max(0, math.floor((esp.hitboxTransparency - CONFIG.hitboxAlphaStep) * 100 + 0.5) / 100)
+    refreshHitboxLabels()
+    refreshHitboxAlpha()
+    refreshEspStatus()
+end)
+
+alphaPlus.MouseButton1Click:Connect(function()
+    esp.hitboxTransparency = math.min(1, math.floor((esp.hitboxTransparency + CONFIG.hitboxAlphaStep) * 100 + 0.5) / 100)
+    refreshHitboxLabels()
+    refreshHitboxAlpha()
+    refreshEspStatus()
 end)
 
 --// FOV CIRCLE (Drawing API, optional)
@@ -744,6 +1275,16 @@ track(RunService.RenderStepped:Connect(function(dt)
     end
 end))
 
+track(Players.PlayerAdded:Connect(function(plr)
+    if esp.nameEsp or esp.chams then
+        setupEspPlayer(plr)
+    end
+end))
+
+track(Players.PlayerRemoving:Connect(function(plr)
+    espTracked[plr] = nil
+end))
+
 task.spawn(function()
     while alive and gui.Parent do
         rebuildPlayerList()
@@ -791,12 +1332,24 @@ end))
 env.MortemBowCleanup = function()
     alive = false
     state.aimbot = false
+    esp.nameEsp = false
+    esp.chams = false
+    esp.hitbox = false
     if hookRestore then
         pcall(hookRestore)
         hookRestore = nil
     end
     hookInstalled = false
     origNamecall = nil
+    pcall(disableHitbox)
+    pcall(removeAllEsp, true, true)
+    for _, conn in ipairs(espConnections) do
+        pcall(function()
+            conn:Disconnect()
+        end)
+    end
+    espConnections = {}
+    espTracked = {}
     if fovCircle then
         pcall(function()
             fovCircle.Visible = false
@@ -824,9 +1377,13 @@ end)
 --// INIT
 
 state.hookOk = installRaycastHook()
+selectMainTab("aim")
 refreshAimButton()
 refreshLockButton()
 refreshFovLabel()
 paintParts()
+refreshEspButtons()
+refreshHitboxLabels()
+refreshEspStatus()
 rebuildPlayerList()
 updateTargetLabel()
