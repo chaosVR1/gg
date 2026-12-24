@@ -1,5 +1,6 @@
---// MORTEM BOW AIMBOT + ESP v4 — separate AimBot / ESP tabs
--- Aimbot tab: silent aim via workspace:Raycast redirect (manual toggle only).
+--// MORTEM BOW AIMBOT + ESP v5 — hub-faithful silent aim + separate AimBot / ESP tabs
+-- Aimbot tab: __namecall workspace:Raycast redirect ported from the pasted hub (manual toggle only).
+-- Target lock ON = selected player only (falls back to nearest in FOV if none/dead); OFF = nearest in FOV.
 -- ESP tab: Name ESP, Chams ESP, Hitbox Extender ported from the pasted hub.
 
 local Players = game:GetService("Players")
@@ -18,8 +19,10 @@ local CONFIG = {
     fovMax = 600,
     fovStep = 25,
     rayLength = 9e9,
+    hubMinDirectionY = -0.9, -- pasted hub hook condition: redirect only casts pointing down past this Y
     aimToolNames = {
         longbow = true,
+        ["long bow"] = true,
         mortem = true,
         ["mortem bow"] = true,
         mortembow = true,
@@ -52,8 +55,12 @@ local state = {
     selectedPlayer = nil,
     bodyPart = "Head",
     fov = CONFIG.fovDefault,
+    filterMode = "hub",    -- "hub" = pasted hub's downward-ray condition, "any" = every workspace:Raycast
+    bowEquipped = false,
     targetPart = nil,
     targetPlayer = nil,
+    targetMode = nil,
+    redirects = 0,
     hookOk = false,
     activeTab = "aim",
 }
@@ -400,18 +407,19 @@ local statusLbl = mk("TextLabel", {
     TextYAlignment = Enum.TextYAlignment.Top,
 }, contentAim)
 
-mk("TextLabel", {
-    Size = UDim2.fromOffset(304, 46),
+local filterBtn = mk("TextButton", {
+    Size = UDim2.fromOffset(304, 34),
     Position = UDim2.fromOffset(12, 466),
-    BackgroundTransparency = 1,
-    Text = "Hooks workspace:Raycast while AIMBOT is ON and a bow tool is equipped, then sends the cast straight to the chosen body part of the target. No auto-fire, no auto-select.",
-    TextColor3 = C.dim,
-    Font = Enum.Font.Gotham,
-    TextSize = 10,
-    TextWrapped = true,
-    TextXAlignment = Enum.TextXAlignment.Left,
-    TextYAlignment = Enum.TextYAlignment.Top,
+    BackgroundColor3 = C.card,
+    BorderSizePixel = 0,
+    Text = "RAY FILTER: HUB (DOWN RAYS)",
+    TextColor3 = C.text,
+    Font = Enum.Font.GothamBold,
+    TextSize = 12,
+    AutoButtonColor = false,
 }, contentAim)
+corner(filterBtn, 10)
+local filterStroke = stroke(filterBtn, C.stroke, 1, 0.5)
 
 --// ESP TAB
 
@@ -591,7 +599,7 @@ mk("TextLabel", {
     Size = UDim2.fromOffset(304, 120),
     Position = UDim2.fromOffset(12, 334),
     BackgroundTransparency = 1,
-    Text = "Ripped from the pasted hub's Visual/Combat player overlays: Name ESP (EZRU_Tag BillboardGui), Chams ESP (EZRU_Chams Highlight), Hitbox Extender (red neon Head cube, size 5-17, alpha 0-1). All toggles start OFF, track CharacterAdded respawns, skip the local player, and clean up every tag/cham/hitbox on toggle off or close. Hub cosmetics (jump circle, kill effects, aura, C4/crate visuals, cooldown indicators) were left out.",
+    Text = "Ripped from the pasted hub's Visual/Combat player overlays: Name ESP (EZRU_Tag BillboardGui), Chams ESP (EZRU_Chams Highlight), Hitbox Extender (red neon Head cube, size 5-17, alpha 0-1). Both toggles start OFF, track CharacterAdded respawns, skip the local player, and clean up every tag/cham/hitbox on toggle off or close. Hub cosmetics (jump circle, kill effects, aura, C4/crate visuals, cooldown indicators) were left out.",
     TextColor3 = C.dim,
     Font = Enum.Font.Gotham,
     TextSize = 10,
@@ -664,14 +672,9 @@ local function crosshairAnchor()
     return UserInputService:GetMouseLocation()
 end
 
-local function pickTargetPart()
-    if state.lockSelected then
-        local plr = state.selectedPlayer
-        if isAliveTarget(plr) then
-            return resolveBodyPart(plr.Character), plr
-        end
-        return nil, nil
-    end
+-- Same nearest-to-crosshair search the pasted hub runs in _bOz: alive other
+-- players, chosen body part on screen, closest to the mouse anchor inside FOV.
+local function nearestTargetInFov()
     local cam = workspace.CurrentCamera
     if not cam then
         return nil, nil
@@ -683,7 +686,7 @@ local function pickTargetPart()
             local part = resolveBodyPart(plr.Character)
             if part then
                 local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
-                if onScreen and screenPos.Z > 0 then
+                if onScreen then
                     local dist = (Vector2.new(screenPos.X, screenPos.Y) - anchor).Magnitude
                     if dist <= bestDist then
                         bestDist = dist
@@ -695,6 +698,26 @@ local function pickTargetPart()
         end
     end
     return bestPart, bestPlr
+end
+
+-- Lock ON + live selected player = that player only. Lock ON with nothing
+-- selected (or selection dead/left) falls back to nearest in FOV so the
+-- hook always has a target instead of returning nil.
+local function pickTargetPart()
+    if state.lockSelected then
+        local plr = state.selectedPlayer
+        if isAliveTarget(plr) then
+            local part = resolveBodyPart(plr.Character)
+            if part then
+                return part, plr, "locked"
+            end
+        end
+    end
+    local part, plr = nearestTargetInFov()
+    if part then
+        return part, plr, "fov"
+    end
+    return nil, nil, nil
 end
 
 --// BOW TOOL CHECK
@@ -725,6 +748,13 @@ local origNamecall = nil
 local hookInstalled = false
 local hookRestore = nil
 
+-- Ported from the pasted hub's __namecall hook:
+--   args[1] == workspace, not checkcaller(), aim on, Longbow equipped,
+--   args[2] origin Vector3, args[3] direction Vector3, direction.Y < -0.9,
+--   args[3] = ((target.CFrame + Vector3.new(0, 0.1, 0)).Position - origin).Unit * 9e9
+-- The hub never checks getnamecallmethod(); self==workspace + the two Vector3
+-- args is the shape gate. Keeping the Y gate stops unrelated workspace casts
+-- (camera occlusion, ground checks) from being redirected every frame.
 local function installRaycastHook()
     if hookInstalled then
         return true
@@ -732,36 +762,34 @@ local function installRaycastHook()
     local newc = (type(newcclosure) == "function") and newcclosure or function(fn)
         return fn
     end
-    local hookFn = newc(function(self, ...)
-        if not state.aimbot then
-            return origNamecall(self, ...)
+    local unpackFn = table.unpack or unpack
+
+    local hookFn = newc(function(selfObj, ...)
+        if selfObj == workspace and state.aimbot and (type(checkcaller) ~= "function" or not checkcaller()) then
+            local origin, direction = ...
+            if typeof(origin) == "Vector3" and typeof(direction) == "Vector3" then
+                local aimed = state.bowEquipped or (equippedAimTool() ~= nil)
+                local passFilter = state.filterMode == "any" or direction.Y < CONFIG.hubMinDirectionY
+                if aimed and passFilter then
+                    local targetPart = state.targetPart
+                    if not targetPart or not targetPart.Parent then
+                        targetPart = pickTargetPart()
+                    end
+                    if targetPart and targetPart.Parent then
+                        local goal = (targetPart.CFrame + Vector3.new(0, 0.1, 0)).Position
+                        local delta = goal - origin
+                        if delta.Magnitude > 1e-3 then
+                            local args = { ... }
+                            local argCount = select("#", ...)
+                            args[2] = delta.Unit * CONFIG.rayLength
+                            state.redirects = state.redirects + 1
+                            return origNamecall(selfObj, unpackFn(args, 1, argCount))
+                        end
+                    end
+                end
+            end
         end
-        if type(checkcaller) == "function" and checkcaller() then
-            return origNamecall(self, ...)
-        end
-        if not rawequal(self, workspace) then
-            return origNamecall(self, ...)
-        end
-        if getnamecallmethod() ~= "Raycast" then
-            return origNamecall(self, ...)
-        end
-        if not equippedAimTool() then
-            return origNamecall(self, ...)
-        end
-        local origin, direction, params = ...
-        if typeof(origin) ~= "Vector3" or typeof(direction) ~= "Vector3" then
-            return origNamecall(self, ...)
-        end
-        local targetPart = pickTargetPart()
-        if not targetPart or not targetPart.Parent then
-            return origNamecall(self, ...)
-        end
-        local goal = targetPart.Position + Vector3.new(0, 0.1, 0)
-        local delta = goal - origin
-        if delta.Magnitude < 1e-3 then
-            return origNamecall(self, ...)
-        end
-        return origNamecall(self, origin, delta.Unit * CONFIG.rayLength, params)
+        return origNamecall(selfObj, ...)
     end)
 
     if type(hookmetamethod) == "function" then
@@ -1077,6 +1105,14 @@ local function refreshFovLabel()
     fovLbl.Text = "FOV radius: " .. state.fov .. " px"
 end
 
+local function refreshFilterButton()
+    local hubMode = state.filterMode == "hub"
+    filterBtn.Text = hubMode and "RAY FILTER: HUB (DOWN RAYS)" or "RAY FILTER: ANY WORKSPACE RAY"
+    filterBtn.BackgroundColor3 = hubMode and C.card or C.on
+    filterBtn.TextColor3 = hubMode and C.text or C.panel
+    paintStroke(filterStroke, not hubMode)
+end
+
 local function paintEspToggle(btn, st, on, baseText)
     btn.Text = baseText .. (on and ": ON" or ": OFF")
     btn.BackgroundColor3 = on and C.on or C.card
@@ -1128,6 +1164,11 @@ end)
 fovPlus.MouseButton1Click:Connect(function()
     state.fov = math.min(CONFIG.fovMax, state.fov + CONFIG.fovStep)
     refreshFovLabel()
+end)
+
+filterBtn.MouseButton1Click:Connect(function()
+    state.filterMode = (state.filterMode == "hub") and "any" or "hub"
+    refreshFilterButton()
 end)
 
 nameBtn.MouseButton1Click:Connect(function()
@@ -1234,19 +1275,7 @@ end
 local alive = true
 local statusClock = 0
 
-track(RunService.RenderStepped:Connect(function(dt)
-    if not alive then
-        return
-    end
-    state.targetPart, state.targetPlayer = pickTargetPart()
-    pcall(updateFovCircle)
-
-    statusClock += dt
-    if statusClock < 0.12 then
-        return
-    end
-    statusClock = 0
-
+local function refreshStatus()
     if not state.hookOk then
         statusLbl.Text = "Hook failed: executor lacks hookmetamethod/getrawmetatable."
         return
@@ -1255,24 +1284,43 @@ track(RunService.RenderStepped:Connect(function(dt)
         statusLbl.Text = "AIMBOT off. Toggle on to arm the raycast redirect."
         return
     end
-    if not equippedAimTool() then
-        statusLbl.Text = "ON — equip the bow tool to arm the redirect."
+    local filterTag = state.filterMode == "hub" and "hub" or "any-ray"
+    if not state.bowEquipped then
+        statusLbl.Text = string.format("ON [%s] — equip Longbow to arm. | Redirected: %d", filterTag, state.redirects)
         return
     end
-    local selected = state.selectedPlayer
-    if state.lockSelected and not isAliveTarget(selected) then
-        statusLbl.Text = "LOCK = SELECTED, but no valid player is selected. Pick a player below."
-        return
-    end
-    local part = state.targetPart
-    local plr = state.targetPlayer
+    local part, plr, mode = state.targetPart, state.targetPlayer, state.targetMode
     if part and plr then
-        statusLbl.Text = string.format("ON — redirect armed -> %s.%s (FOV %d px)", plr.Name, part.Name, state.fov)
+        local label
+        if mode == "locked" then
+            label = "LOCKED"
+        elseif state.lockSelected then
+            label = "FOV (no selection)"
+        else
+            label = "FOV (all)"
+        end
+        statusLbl.Text = string.format("ON [%s] — %s: %s.%s | Redirected: %d", filterTag, label, plr.Name, part.Name, state.redirects)
     elseif state.lockSelected then
-        statusLbl.Text = "ON — selected player has no usable body part right now."
+        statusLbl.Text = string.format("ON [%s] — selection not valid and nobody inside %d px FOV. | Redirected: %d", filterTag, state.fov, state.redirects)
     else
-        statusLbl.Text = string.format("ON — no player inside the %d px FOV. Aim closer to a target.", state.fov)
+        statusLbl.Text = string.format("ON [%s] — no player inside %d px FOV. Aim closer. | Redirected: %d", filterTag, state.fov, state.redirects)
     end
+end
+
+track(RunService.Stepped:Connect(function(_, dt)
+    if not alive then
+        return
+    end
+    state.targetPart, state.targetPlayer, state.targetMode = pickTargetPart()
+    state.bowEquipped = equippedAimTool() ~= nil
+    pcall(updateFovCircle)
+
+    statusClock += dt or 0
+    if statusClock < 0.12 then
+        return
+    end
+    statusClock = 0
+    refreshStatus()
 end))
 
 track(Players.PlayerAdded:Connect(function(plr)
@@ -1332,6 +1380,10 @@ end))
 env.MortemBowCleanup = function()
     alive = false
     state.aimbot = false
+    state.bowEquipped = false
+    state.targetPart = nil
+    state.targetPlayer = nil
+    state.targetMode = nil
     esp.nameEsp = false
     esp.chams = false
     esp.hitbox = false
@@ -1381,9 +1433,11 @@ selectMainTab("aim")
 refreshAimButton()
 refreshLockButton()
 refreshFovLabel()
+refreshFilterButton()
 paintParts()
 refreshEspButtons()
 refreshHitboxLabels()
 refreshEspStatus()
 rebuildPlayerList()
 updateTargetLabel()
+refreshStatus()
